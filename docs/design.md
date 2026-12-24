@@ -4,6 +4,9 @@ The library answers one question. Can a browser application retain its old
 database values, keep its joins and aggregates up to date, and still scan a
 numeric column with contiguous memory?
 
+The [columnar EAV walkthrough](storage.md) shows how ten facts become
+four typed tables and how a query joins them by entity ID.
+
 ## Invariants
 
 1. A transaction is a pure function of a database and a sequence of edits.

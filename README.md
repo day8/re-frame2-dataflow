@@ -6,6 +6,8 @@ An experimental **immutable columnar database for ClojureScript**. Put a databas
 in your application state, define a query once, then read its maintained result
 from any snapshot. When the answer stays the same, so does its object identity.
 
+New to the layout? [Follow ten EAV facts into four typed EV tables](docs/storage.md).
+
 The library works on its own. A [re-frame2 example](docs/re-frame2.md) uses the
 same API inside event handlers and subscriptions.
 

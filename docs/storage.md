@@ -1,19 +1,133 @@
-# Immutable EV storage
+# Columnar EAV · one EV table per attribute
 
-An attribute names one table. A row inside that table is just an entity ID
-and one value. Rows are in ascending entity order. Multiple values for the
-same entity are contiguous and have set semantics. Their relative order has
-no significance. If an entity lacks this attribute it occupies no space here.
+**E** names an entity, **A** names an attribute, and **V** is the value of that
+attribute for that entity. The sentence “Maya earns $120,000” becomes the
+fact `[102 :salary 120000]`, where 102 is Maya’s ID.
 
-For example, a table of people mentored by each employee might contain
+**Where does A go?** Use it as a key in a map. The key `:salary` selects a
+table. Inside that table, every row is a salary fact, so all we need to
+store in the row is the pair `[102 120000]`. That is the **EV** in the title.
+
+## Follow ten facts into memory
+
+Here are three employees. Maya mentors two colleagues. We have no salary
+fact for Nora.
+
+| E · employee | A · attribute | V · value |
+| ---: | --- | --- |
+| 102 | `:name` | "Maya" |
+| 102 | `:team` | `:engineering` |
+| 102 | `:salary` | 120000 |
+| 102 | `:mentors` | 103 |
+| 102 | `:mentors` | 104 |
+| 103 | `:name` | "Nora" |
+| 103 | `:team` | `:engineering` |
+| 104 | `:name` | "Eli" |
+| 104 | `:team` | `:design` |
+| 104 | `:salary` | 140000 |
+
+Reading down V gives us text, keywords, amounts and references. How could a
+single column represent them efficiently? Group the facts by A, sort each
+group by E and turn the pairs into two parallel arrays. Here is the same
+database with the values shown decoded.
 
 ```text
-E      102   102   104
-V      103   104   106
+                  E                            V
+database
+  ├─ :name       [102, 103, 104]             ["Maya", "Nora", "Eli"]
+  ├─ :team       [102, 103, 104]             [:engineering, :engineering, :design]
+  ├─ :salary     [102,      104]             [120000, 140000]
+  └─ :mentors    [102, 102]                  [103, 104]
 ```
 
-The two rows for 102 mean that employee 102 mentors both 103 and 104. A
-reverse lookup for 104 returns 102.
+Read position zero of the salary vectors together to recover Maya’s salary.
+Position one contains Eli’s salary. Position one of the **name** table is
+Nora. **Positions line up within a table. Across tables, match IDs.**
+
+Each attribute has one declared type and the same two-column layout.
+Within each block the engine can store names and teams as small integers
+that look up values in a dictionary. For instance, the three team values
+above can be stored as `[0 0 1]` with the dictionary
+`[:engineering :design]`. Salary values are already numbers. Mentor values
+are IDs that refer back to the same entity space.
+
+* **Absent** means zero rows. Nora occupies no slot in the salary table.
+  A known salary of zero would occupy one row. This database rejects `nil`.
+* **One** means at most one current row per ID. An updated salary replaces
+  the previous amount in the child database.
+* **Many** means one row per distinct pair. Maya’s ID occurs twice in
+  `:mentors`. Reasserting the same pair adds nothing. Order within a run of
+  equal IDs has no significance.
+
+## Try the layout in ClojureScript
+
+```clojure
+(require '[re-frame2.dataflow :as d])
+
+(def staff
+  (-> (d/empty-db {:name    {:type :string}
+                   :team    {:type :keyword}
+                   :salary  {:type :int}
+                   :mentors {:type :ref :many? true}})
+      (d/db-with [{:db/id 102 :name "Maya" :team :engineering
+                   :salary 120000 :mentors [103 104]}
+                  {:db/id 103 :name "Nora" :team :engineering}
+                  {:db/id 104 :name "Eli" :team :design :salary 140000}])))
+
+(vec (d/datoms staff :salary))
+;; => [[102 120000] [104 140000]]
+
+(d/pull staff [:name :mentors] 102)
+;; => {:db/id 102 :name "Maya" :mentors #{103 104}}
+
+(d/q '[:find ?name
+       :where [?e :team :engineering]
+              [?e :salary ?pay]
+              [(>= ?pay 110000)]
+              [?e :name ?name]]
+     staff)
+;; => #{["Maya"]}
+```
+
+The team test yields `[102 103]`. The salary test yields `[102 104]`.
+Their sorted intersection is `[102]`. Only then do we need Maya’s name.
+The batch engine can use this route because the query discards the amount
+after testing it. To return the actual pay as well, it keeps the binding.
+A [materialised view](queries.md) maintains changes to these matches across
+edits.
+
+## What does this choice cost?
+
+A new attribute needs its own table. Other tables stay untouched.
+A query about pay can scan a contiguous numeric column. The other side
+of that trade is repeated IDs and a separate lookup for every requested
+attribute when reconstructing an entity. For `pull`, a directory records
+which attributes each entity has. It saves searching every table to learn
+where that employee occurs.
+
+For the ten facts above, E consumes 40 bytes. With one block per attribute,
+V consumes 3 bytes for the name codes, 3 for the team codes, 8 for the two
+salaries and 8 for the two references. That is **62 bytes of typed buffers**.
+The dictionaries, attribute map, directory, reverse index and object
+overheads all occupy additional memory. For a dataset this small they can
+easily dominate. The figure is an accounting example, not a heap estimate.
+
+```clojure
+(reduce + (map #(:bytes (d/table-info staff %))
+               [:name :team :salary :mentors]))
+;; => 62
+```
+
+An attribute table is a logical unit of storage. It can span many immutable
+blocks in memory. Creating a table requires no separate file, database
+connection or worker. A snapshot is a value holding the roots of these
+structures. [Saving a snapshot](values.md#save-and-restore) serialises
+supplied facts and view definitions.
+
+For the low-level mechanics continue below. For the connection to DataScript,
+think of selecting one attribute in an attribute-first index. This design gives
+that selection its own typed columns and represents the version through the
+database value. The rows have no transaction-time field.
 
 ## Layout
 
