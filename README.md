@@ -8,9 +8,10 @@ materialised views.
 
 ## What's interesting?
 
-* **Novel columnar storage.** Each attribute gets its own [pair of columns](#how-it-works).
-  The library uses JavaScript typed arrays, compact string dictionaries and
-  optional [WebAssembly SIMD](docs/simd.md).
+* **Novel columnar storage.** The database groups EAV facts by attribute
+  and stores integer IDs and typed values in [parallel vectors](#how-it-works).
+  This layout enables vectorised processing, with optional
+  [WebAssembly SIMD](docs/simd.md) for integer scans.
 * **Fast queries.** How many employees are on each team? With 16,384
   employees across 16 teams, our [Chromium benchmark](#performance)
   returns all 16 headcounts in a median of **0.5 ms**.
