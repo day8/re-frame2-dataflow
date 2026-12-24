@@ -155,3 +155,83 @@
                                                     :negative? :scan-filter :retain])
                                   :left-keys (count (:left step))))
                          steps)))))
+
+(defn- trim-arrangements [db]
+  (let [live (for [plan (vals (:plans db))
+                   {:keys [access source cols]} (:steps plan)
+                   :when (= :arranged access)]
+               [source cols])]
+    (assoc db :arrangements
+           (reduce (fn [out path] (assoc-in out path (get-in (:arrangements db) path)))
+                   {} live))))
+
+(defn drop-view
+  "Detach a leaf view from this branch. Remove its column if it is derived.
+   Dependent views must be removed first."
+  [db k]
+  (let [tuples (view db k)
+        deps (filterv #(contains? (get-in db [:plans % :deps]) k) (:order db))]
+    (when (seq deps)
+      (throw (ex-info "View still has dependents" {:view k :dependents deps})))
+    (let [db (if (contains? (:derived db) k)
+               (-> db
+                   (update :schema dissoc k)
+                   (update :tables dissoc k)
+                   (update :derived disj k)
+                   (update :directory
+                           (fn [m]
+                             (reduce (fn [m e]
+                                       (let [fields (disj (get m e) k)]
+                                         (if (seq fields) (assoc m e fields) (dissoc m e))))
+                                     m (into #{} (map first) tuples)))))
+               db)]
+      (-> db
+          (update :order #(filterv (partial not= k) %))
+          (update :plans dissoc k)
+          (update :views dissoc k)
+          (trim-arrangements)))))
+
+(defn snapshot
+  "Plain data for archiving and logical comparison. Rebuildable indexes,
+   compiled functions and derived tuples are omitted."
+  [db]
+  (let [schema (apply dissoc (:schema db) (:derived db))]
+    {:format :re-frame2.dataflow/v1
+     :schema schema
+     :facts (into {} (map (fn [a] [a (set (datoms db a))])) (keys schema))
+     :definitions
+     (mapv (fn [k]
+             (let [{:keys [query inputs source reach]} (get-in db [:plans k])]
+               (cond
+                 reach [:closure k source]
+                 (contains? (:derived db) k) [:derive k (get-in db [:schema k]) query inputs]
+                 :else [:materialise k query inputs])))
+           (:order db))}))
+
+(defn- restore-table [db a pairs]
+  (let [table (facts/table db a)]
+    (when-not (and (set? pairs)
+                   (every? #(and (vector? %) (= 2 (count %))) pairs)
+                   (or (get-in db [:schema a :many?])
+                       (= (count pairs) (count (into #{} (map first) pairs)))))
+      (throw (ex-info "Invalid snapshot table" {:attribute a :type (:type table)})))
+    (db-with db (map (fn [[e v]] [:db/add e a v]) pairs))))
+
+(defn- restore-definition [db form]
+  (let [[kind k a b c] form]
+    (cond
+      (and (= kind :materialise) (= 4 (count form)) (vector? b))
+      (apply materialise db k a b)
+      (and (= kind :derive) (= 5 (count form)) (vector? c))
+      (apply derive db k a b c)
+      (and (= kind :closure) (= 3 (count form))) (closure db k a)
+      :else (throw (ex-info "Invalid snapshot definition" {:definition form})))))
+
+(defn restore
+  "Rebuild a snapshot made by snapshot. Recheck the schema and recompute views."
+  [{:keys [format schema facts definitions]}]
+  (when-not (and (= format :re-frame2.dataflow/v1)
+                 (map? schema) (map? facts) (= (set (keys facts)) (set (keys schema)))
+                 (vector? definitions) (every? vector? definitions))
+    (throw (ex-info "Invalid snapshot structure or format" {:format format})))
+  (reduce restore-definition (reduce-kv restore-table (empty-db schema) facts) definitions))
