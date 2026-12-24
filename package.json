@@ -10,6 +10,7 @@
     "build": "shadow-cljs release demo && node scripts/offline.mjs",
     "test:browser": "node scripts/browser.mjs",
     "bench:browser": "shadow-cljs release perf && node scripts/bench-browser.mjs",
+    "bench:datascript": "cd bench/datascript && node ../../node_modules/shadow-cljs/cli/runner.js release compare && node run.mjs",
     "test:integration": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js compile smoke && node .shadow-cljs/smoke.js",
     "bench:subscriptions": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js release fanout && node .shadow-cljs/fanout.js",
     "size": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js release size-base size-query size-live && node ../scripts/size.mjs",

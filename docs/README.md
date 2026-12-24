@@ -76,6 +76,8 @@ start with [the DataScript compatibility guide](datascript.md).
   arrays and sharing between snapshots.
 * [The design contract](design.md) traces an edit through the source and
   explains how views and subscriptions share work.
+* [Dataflow and DataScript in Chromium](datascript-benchmarks.md) compares
+  the same queries in both libraries and shows when a maintained view pays off.
 * [Performance and verification](measurements.md) covers query costs,
   memory for undo, [browser bundle size](measurements.md#browser-bundle-size)
   and how to reproduce the measurements.

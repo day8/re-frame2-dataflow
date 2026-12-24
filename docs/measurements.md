@@ -6,6 +6,7 @@ query active across many edits. Those two workloads pay for different things.
 
 | Question | Where to look |
 | --- | --- |
+| How does Dataflow compare with DataScript? | [Same queries in Chromium, with code and timings](datascript-benchmarks.md) |
 | How quickly can I populate a database? | [Initial load](#loading-facts) |
 | How does the shape of my data affect a scan? | [String searches](#string-searches), [counts](#counting-by-value) and [integer scans](#integer-scans) |
 | Should I maintain a query? | [One edit and a read](#when-to-materialise) and [bulk edits](#editing-a-batch) |
