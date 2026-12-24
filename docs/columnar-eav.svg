@@ -1,88 +1,93 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     width="720" height="632" viewBox="0 0 720 632" role="img" aria-labelledby="title description">
-  <title id="title">One employee directory, three pairs of columns</title>
-  <desc id="description">In the directory, row 102 contains Bob, Engineering and 95000.
-    In columnar storage each attribute has an array of IDs and an array of values.
-    The highlighted pairs connect 102 to Bob, 102 to Engineering and 102 to 95000.
-    Department labels are shown decoded.</desc>
+     width="720" height="1004" viewBox="0 0 720 1004" role="img" aria-labelledby="title description">
+  <title id="title">Three employee rows, nine EAV triples, three pairs of columns</title>
+  <desc id="description">Green follows employee 102. Bob's row becomes three facts about
+    his name, department and salary. The attribute in each triple selects a table.
+    The second entry in each ID array is 102. Its values are Bob, department code
+    zero for Engineering, and the integer 95000.</desc>
   <style>
-    text { fill: #112044; font: 22px "Segoe UI", Arial, sans-serif; }
-    .heading { font-size: 28px; font-weight: 700; }
-    .label { font-weight: 600; font-size: 21px; }
-    .key { font: bold 21px Consolas, "Liberation Mono", monospace; fill: #184ad0; }
-    .grid { stroke: #9aa9c0; stroke-width: 1.3; fill: none; }
-    .frame { stroke: #536886; stroke-width: 1.6; fill: none; }
+    text { fill: #112044; text-anchor: middle; font: 21px "Segoe UI", Arial, sans-serif; }
+    .title { text-anchor: start; font-size: 26px; font-weight: 700; }
+    .number { fill: #fff; font-size: 20px; font-weight: 700; }
+    .label { font-weight: 600; }
+    .key { fill: #1542b6; font: bold 20px Consolas, "Liberation Mono", monospace; }
+    .type { font-size: 19px; fill: #374869; }
+    .grid { stroke: #a3b1c8; stroke-width: 1.2; fill: none; }
+    .frame { stroke: #647694; stroke-width: 1.4; fill: none; }
     .match { fill: #d7f99e; }
     .head { fill: #eff4fd; }
   </style>
   <defs>
-    <!-- One block per attribute. Each horizontal strip is one array. -->
-    <g id="pair" text-anchor="middle">
-      <rect class="head" x="132" width="84" height="82"/>
-      <rect class="match" x="376" width="160" height="82"/>
-      <path class="grid" d="M132 41H696 M216 0V82 M376 0V82 M536 0V82"/>
-      <rect class="frame" x="132" width="564" height="82"/>
-      <text class="label" x="174" y="28">ID</text>
-      <text class="label" x="174" y="69">Value</text>
-      <text x="296" y="28">101</text>
-      <text x="456" y="28">102</text>
-      <text x="616" y="28">103</text>
+    <g id="pair">
+      <rect class="head" x="132" width="137" height="70"/>
+      <rect class="match" x="411" width="142" height="70"/>
+      <path class="grid" d="M132 35H695 M269 0V70 M411 0V70 M553 0V70"/>
+      <rect class="frame" x="132" width="563" height="70"/>
+      <text class="label" x="151" y="24">E</text>
+      <text class="label" x="151" y="59">V</text>
+      <text class="type" x="207" y="24">Uint32</text>
+      <g transform="translate(0 24)"><text x="340">101</text><text x="482">102</text><text x="624">103</text></g>
     </g>
   </defs>
+  <rect width="720" height="1004" rx="12" fill="#fff"/>
 
-  <rect width="720" height="632" rx="12" fill="#fff"/>
-  <text class="heading" x="24" y="42">Employee directory</text>
-  <rect class="head" x="24" y="60" width="672" height="38"/>
-  <rect class="match" x="24" y="138" width="672" height="40"/>
-  <path class="grid" d="M24 98H696 M24 138H696 M24 178H696 M128 60V218 M292 60V218 M526 60V218"/>
-  <rect class="frame" x="24" y="60" width="672" height="158"/>
-  <g text-anchor="middle">
-    <text class="label" x="76" y="86">ID</text>
-    <text class="label" x="210" y="86">Name</text>
-    <text class="label" x="409" y="86">Department</text>
-    <text class="label" x="611" y="86">Salary</text>
-    <g transform="translate(0 126)">
-      <text x="76">101</text><text x="210">Maya</text>
-      <text x="409">Engineering</text><text x="611">120000</text>
-    </g>
-    <g transform="translate(0 166)">
-      <text x="76">102</text><text x="210">Bob</text>
-      <text x="409">Engineering</text><text x="611">95000</text>
-    </g>
-    <g transform="translate(0 206)">
-      <text x="76">103</text><text x="210">Nora</text>
-      <text x="409">Sales</text><text x="611">105000</text>
-    </g>
+  <g transform="translate(0 37)">
+    <circle cx="40" cy="0" r="16" fill="#184ad0"/>
+    <text class="number" x="40" y="7">1</text>
+    <text class="title" x="68" y="9">Row layout · one employee per row</text>
   </g>
+  <rect class="head" x="24" y="68" width="672" height="34"/>
+  <rect class="match" x="24" y="136" width="672" height="34"/>
+  <path class="grid" d="M24 102H696 M24 136H696 M24 170H696 M132 68V204 M300 68V204 M532 68V204"/>
+  <rect class="frame" x="24" y="68" width="672" height="136"/>
+  <g transform="translate(0 92)"><text x="78" class="label">ID</text><text x="216" class="label">Name</text><text x="413" class="label">Department</text><text x="614" class="label">Salary</text></g>
+  <g transform="translate(0 126)"><text x="78">101</text><text x="216">Maya</text><text x="413">Engineering</text><text x="614">120000</text></g>
+  <g transform="translate(0 160)"><text x="78">102</text><text x="216">Bob</text><text x="413">Engineering</text><text x="614">95000</text></g>
+  <g transform="translate(0 194)"><text x="78">103</text><text x="216">Nora</text><text x="413">Sales</text><text x="614">105000</text></g>
 
-  <path d="M360 233V258 M349 247L360 258L371 247" fill="none" stroke="#184ad0"
-        stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <text class="heading" x="24" y="296">One pair of arrays per attribute</text>
-  <g transform="translate(0 316)">
-    <text class="key" x="24" y="48">:name</text>
-    <use xlink:href="#pair"/>
-    <g text-anchor="middle">
-      <text x="296" y="69">Maya</text>
-      <text x="456" y="69">Bob</text>
-      <text x="616" y="69">Nora</text>
-    </g>
+  <g transform="translate(0 244)">
+    <circle cx="40" cy="0" r="16" fill="#184ad0"/>
+    <text class="number" x="40" y="7">2</text>
+    <text class="title" x="68" y="9">Logical view · one EAV triple per fact</text>
   </g>
-  <g transform="translate(0 421)">
-    <text class="key" x="24" y="48">:dept</text>
-    <use xlink:href="#pair"/>
-    <g text-anchor="middle">
-      <text x="296" y="69">Engineering</text>
-      <text x="456" y="69">Engineering</text>
-      <text x="616" y="69">Sales</text>
-    </g>
+  <rect class="head" x="24" y="274" width="672" height="36"/>
+  <rect class="match" x="24" y="406" width="672" height="96"/>
+  <path class="grid" d="M24 310H696 M24 406H696 M24 502H696 M208 274V598 M414 274V598"/>
+  <rect class="frame" x="24" y="274" width="672" height="324"/>
+  <g transform="translate(0 299)"><text x="116" class="label">Entity (E)</text><text x="311" class="label">Attribute (A)</text><text x="555" class="label">Value (V)</text></g>
+  <g transform="translate(0 333)"><text x="116">101</text><text x="311" class="key">:name</text><text x="555">"Maya"</text></g>
+  <g transform="translate(0 365)"><text x="116">101</text><text x="311" class="key">:dept</text><text x="555">:engineering</text></g>
+  <g transform="translate(0 397)"><text x="116">101</text><text x="311" class="key">:salary</text><text x="555">120000</text></g>
+  <g transform="translate(0 429)"><text x="116">102</text><text x="311" class="key">:name</text><text x="555">"Bob"</text></g>
+  <g transform="translate(0 461)"><text x="116">102</text><text x="311" class="key">:dept</text><text x="555">:engineering</text></g>
+  <g transform="translate(0 493)"><text x="116">102</text><text x="311" class="key">:salary</text><text x="555">95000</text></g>
+  <g transform="translate(0 525)"><text x="116">103</text><text x="311" class="key">:name</text><text x="555">"Nora"</text></g>
+  <g transform="translate(0 557)"><text x="116">103</text><text x="311" class="key">:dept</text><text x="555">:sales</text></g>
+  <g transform="translate(0 589)"><text x="116">103</text><text x="311" class="key">:salary</text><text x="555">105000</text></g>
+
+  <g transform="translate(0 638)">
+    <circle cx="40" cy="0" r="16" fill="#184ad0"/>
+    <text class="number" x="40" y="7">3</text>
+    <text class="title" x="68" y="9">Storage · one EV table per attribute</text>
   </g>
-  <g transform="translate(0 526)">
-    <text class="key" x="24" y="48">:salary</text>
+  <g transform="translate(0 669)">
+    <text class="key" x="72" y="42">:name</text>
     <use xlink:href="#pair"/>
-    <g text-anchor="middle">
-      <text x="296" y="69">120000</text>
-      <text x="456" y="69">95000</text>
-      <text x="616" y="69">105000</text>
-    </g>
+    <text class="type" x="207" y="59">Strings</text>
+    <g transform="translate(0 59)"><text x="340">"Maya"</text><text x="482">"Bob"</text><text x="624">"Nora"</text></g>
   </g>
+  <g transform="translate(0 757)">
+    <text class="key" x="72" y="42">:dept</text>
+    <use xlink:href="#pair"/>
+    <text class="type" x="207" y="59">Uint8</text>
+    <g transform="translate(0 59)"><text x="340">0</text><text x="482">0</text><text x="624">1</text></g>
+  </g>
+  <text class="type" x="414" y="854">Department codes    0 → :engineering    1 → :sales</text>
+  <g transform="translate(0 875)">
+    <text class="key" x="72" y="42">:salary</text>
+    <use xlink:href="#pair"/>
+    <text class="type" x="207" y="59">Int32</text>
+    <g transform="translate(0 59)"><text x="340">120000</text><text x="482">95000</text><text x="624">105000</text></g>
+  </g>
+  <text class="type" x="360" y="982">E holds entity IDs. V holds the matching values or codes.</text>
 </svg>

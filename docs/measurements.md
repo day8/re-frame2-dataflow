@@ -246,7 +246,7 @@ in each build offline in Chromium before printing the sizes.
 
 ## Check the answers
 
-Run `npm run tutorial` to check the examples in the README and five
+Run `npm run tutorial` to check the examples in the README and six
 lessons. Run `npm test` for the library tests and `npm run test:release`
 for the advanced ClojureScript build. Both test builds execute the same
 assertions. CI runs all three commands and the

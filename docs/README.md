@@ -8,7 +8,7 @@ them. You can [run the example](../README.md#start-here) or
 ## Learn by doing
 
 Run `npm run tutorial` from the repository root to check the README example
-and these five lessons. To experiment, start a [fresh ClojureScript REPL](../README.md#start-here)
+and these lessons. To experiment, start a [fresh ClojureScript REPL](../README.md#start-here)
 for each lesson and run its examples in order.
 
 1. [Change and save facts](values.md). Move an employee between teams, handle
@@ -21,6 +21,8 @@ for each lesson and run its examples in order.
    can still be reachable.
 5. [Try an integer scan with SIMD](simd.md). Check that both settings
    return the same IDs.
+6. [Look inside the columns](storage.md). Follow three employee rows
+   through nine logical facts into typed arrays and check their sizes.
 
 ## Use it in an application
 
@@ -41,8 +43,8 @@ start with [the DataScript compatibility guide](datascript.md).
 
 ## Understand the implementation
 
-* [Columnar storage](storage.md) follows ten facts into memory and explains
-  compact strings, typed arrays and sharing between snapshots.
+* [Storage layout](storage.md#layout) explains compact strings, typed
+  arrays and sharing between snapshots.
 * [The design contract](design.md) traces an edit through the source and
   explains how views and subscriptions share work.
 * [Performance and verification](measurements.md) covers query costs,

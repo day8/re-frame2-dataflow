@@ -5,8 +5,8 @@ unchanged column blocks with its parent and updates the joins and
 aggregates that depend on the edited facts. A numeric scan reads a
 contiguous typed array in each block.
 
-The [columnar EAV walkthrough](storage.md) shows how ten facts become
-four typed tables and how a query joins them by entity ID.
+The [columnar EAV walkthrough](storage.md) follows three employee rows
+through nine logical triples to three EV tables linked by entity ID.
 
 ## Follow one edit
 

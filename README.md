@@ -37,28 +37,37 @@ Imagine you're building an employee directory. One panel lists the IDs
 and names of **engineers earning at least $100,000**. It needs to stay
 current when someone changes department or gets a raise.
 
-**Follow Bob, employee 102, in green.** The top shows the directory as
-you'd read it. Below, each attribute gets its own **EV table**. Each
-horizontal strip is one column, stored as an array of entity IDs or
-an array of values. The diagram shows department names decoded.
+The diagram shows the **same nine facts in three ways**. Follow Bob,
+employee 102, in green.
 
-![Bob's row becomes three ID and value pairs. ID 102 lines up with Bob in the name table, Engineering in the department table and 95000 in the salary table.](docs/columnar-eav.svg)
+![One directory row per employee becomes three logical facts per employee. Each attribute selects a pair of arrays for IDs and values. Bob's ID 102 pairs with "Bob", department code 0 and salary 95000.](docs/columnar-eav.svg)
 
-Read the bottom pair of arrays together. In the fact `[102 :salary 95000]`,
-`:salary` selects the table. The second ID is `102` and the second value
-is `95000`. That's Bob's salary.
+1. **Row layout.** A conventional employee table keeps Bob's name,
+   department and salary together in one row, keyed by ID `102`.
+2. **Logical view.** Each fact is an entity–attribute–value triple.
+   Bob's row gives us `[102 :name "Bob"]`, `[102 :dept :engineering]`
+   and `[102 :salary 95000]`. Look down the V column. It mixes strings,
+   keywords and numbers. How can we scan salaries as packed integers?
+3. **Physical storage.** The attribute becomes the table key. All
+   `:salary` facts go together, leaving just E and V in each entry.
+   This is an **EV table**. Within a block, the IDs sit in one array
+   and the salaries in another. Bob's ID and salary occupy the same
+   position in those two arrays.
 
-**Positions line up within a table. IDs connect tables.** If Bob's salary
-were missing, the salary IDs would be `[101 103]`. Nora would be second
-in the salary table and third in the name table. Her ID, `103`, still
-connects the two.
+Each attribute gets the representation that suits its values. The salary
+column holds integers. The department column holds small codes, with `0`
+standing for `:engineering` here. Names in this block are all distinct,
+so the database stores them directly.
 
-With the data shown, only Maya qualifies. Bob is an engineer earning
-$95,000. Nora earns $105,000 but works in Sales.
+The query can test both conditions without reading a single name.
+Engineering gives us IDs `101` and `102`. The salary threshold gives us
+`101` and `103`. Only `101` appears in both, so we look up one name, Maya.
+[Follow the query through storage](docs/storage.md#how-the-query-reads-the-columns).
 
-* **Column scans and SIMD.** In this block, a `Uint32Array` holds the IDs
-  and an `Int32Array` holds the salaries. A salary filter can skip every
-  name and department. [Enable SIMD](docs/simd.md) for integer comparisons
+### What this makes possible
+
+* **Column scans and SIMD.** A `Uint32Array` holds IDs and an `Int32Array`
+  holds salaries. [Enable SIMD](docs/simd.md) for integer comparisons
   or use the default JavaScript scan.
 * **Compact strings.** Each block stores repeated spellings once and uses
   1-, 2- or 4-byte codes. A prefix filter can test each distinct label
@@ -73,8 +82,6 @@ $95,000. Nora earns $105,000 but works in Sales.
   maintained result keeps its object identity.
 * **Shared work.** In [re-frame2](docs/re-frame2.md), readers of the same
   query share a plan. Different queries can share a lookup index.
-
-[Explore the storage layout](docs/storage.md) or build the directory below.
 
 ## Start here
 

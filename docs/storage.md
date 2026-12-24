@@ -1,135 +1,193 @@
 # Columnar EAV · one EV table per attribute
 
-This walkthrough uses a separate three-person database. In this example
-ID 102 belongs to Maya. You can follow the diagrams without running code.
+How can one database hold text, keywords and numbers and still scan
+salaries as a contiguous array of integers? Follow employee 102 through
+three views of the [directory](../README.md#how-it-works). They describe
+the same data. An application supplies the facts once.
 
-**E** names an entity, **A** names an attribute, and **V** is the value of that
-attribute for that entity. The sentence “Maya earns $120,000” becomes the
-fact `[102 :salary 120000]`, where 102 is Maya’s ID.
+![Three employee rows, nine logical triples and three pairs of columns. Bob's three facts share ID 102. His stored values are the string Bob, department code zero and salary 95000.](columnar-eav.svg)
 
-**Where does A go?** Use it as a key in a map. The key `:salary` selects a
-table. Inside that table, every row is a salary fact, so all we need to
-store in the row is the pair `[102 120000]`. That is the **EV** in the title.
+## 1. A row for each employee
 
-## Follow ten facts into memory
+In a conventional row-oriented table, one record holds an employee's
+ID, name, department and salary. Read across Bob's row to see that he
+works in Engineering and earns $95,000. The ID tells us which employee
+the other three fields describe.
 
-Here are three employees. Maya mentors two colleagues. We have no salary
-fact for Nora.
-
-| E · employee | A · attribute | V · value |
-| ---: | --- | --- |
-| 102 | `:name` | "Maya" |
-| 102 | `:team` | `:engineering` |
-| 102 | `:salary` | 120000 |
-| 102 | `:mentors` | 103 |
-| 102 | `:mentors` | 104 |
-| 103 | `:name` | "Nora" |
-| 103 | `:team` | `:engineering` |
-| 104 | `:name` | "Eli" |
-| 104 | `:team` | `:design` |
-| 104 | `:salary` | 140000 |
-
-Reading down V gives us text, keywords, amounts and references. How could a
-single column represent them efficiently? Group the facts by A, sort each
-group by E and turn the pairs into two parallel arrays. Here is the same
-database with the values shown decoded.
-
-```text
-                  E                            V
-database
-  ├─ :name       [102, 103, 104]             ["Maya", "Nora", "Eli"]
-  ├─ :team       [102, 103, 104]             [:engineering, :engineering, :design]
-  ├─ :salary     [102,      104]             [120000, 140000]
-  └─ :mentors    [102, 102]                  [103, 104]
-```
-
-Read position zero of the salary vectors together to recover Maya’s salary.
-Position one contains Eli’s salary. Position one of the **name** table is
-Nora. **Positions line up within a table. Across tables, match IDs.**
-
-Each attribute has one declared type and the same two-column layout.
-Here the three names are distinct, so V holds them directly. The three team
-values use codes `[0 0 1]` with dictionary `[:engineering :design]`.
-Salary values are already numbers. Mentor values
-are IDs that refer back to the same entity space.
-
-* **Absent** means zero rows. Nora occupies no slot in the salary table.
-  A known salary of zero would occupy one row. This database rejects `nil`.
-* **One** means at most one current row per ID. An updated salary replaces
-  the previous amount in the child database.
-* **Many** means one row per distinct pair. Maya’s ID occurs twice in
-  `:mentors`. Reasserting the same pair adds nothing. Order within a run of
-  equal IDs has no significance.
-
-## Try the layout in ClojureScript
+You can submit these rows as maps. To follow along, open a
+[fresh ClojureScript REPL](../README.md#start-here) and run the examples
+in order. The schema also declares an optional `:mentors` attribute that
+we'll use later. It has no facts yet.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
 
 (def staff
   (-> (d/empty-db {:name    {:type :string}
-                   :team    {:type :keyword}
+                   :dept    {:type :keyword}
                    :salary  {:type :int}
                    :mentors {:type :ref :many? true}})
-      (d/db-with [{:db/id 102 :name "Maya" :team :engineering
-                   :salary 120000 :mentors [103 104]}
-                  {:db/id 103 :name "Nora" :team :engineering}
-                  {:db/id 104 :name "Eli" :team :design :salary 140000}])))
+      (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
+                  {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
+                  {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
-(vec (d/datoms staff :salary))
-;; => [[102 120000] [104 140000]]
-
-(d/pull staff [:name :mentors] 102)
-;; => {:db/id 102 :name "Maya" :mentors #{103 104}}
-
-(d/q '[:find ?name
-       :where [?e :team :engineering]
-              [?e :salary ?pay]
-              [(>= ?pay 110000)]
-              [?e :name ?name]]
-     staff)
-;; => #{["Maya"]}
+(d/pull staff '[*] 102)
+;; => {:db/id 102 :name "Bob" :dept :engineering :salary 95000}
 ```
 
-The team test yields `[102 103]`. The salary test yields `[102 104]`.
-Their sorted intersection is `[102]`. Only then do we need Maya’s name.
-The batch engine can use this route because the query discards the amount
-after testing it. To return the actual pay as well, it keeps the binding.
-A [materialised view](queries.md) maintains changes to these matches across
-edits.
+## 2. A triple for each fact
+
+Read down the middle table in the diagram. Each triple answers three
+questions. **E** identifies the entity. **A** names the attribute.
+**V** gives its value. Here are all three facts about Bob.
+
+```edn
+[102 :name   "Bob"]
+[102 :dept   :engineering]
+[102 :salary 95000]
+```
+
+The ID appears as E in every triple. It identifies the employee, so
+three rows with three attributes each give us nine facts. A query can
+use the same variable in the E position of several clauses to ask about
+the same employee.
+
+Notice the challenge for storage. The logical V column mixes strings,
+keywords and integers. A salary filter needs only the integers. What
+would let it read them in sequence?
+
+## 3. A pair of columns for each attribute
+
+**Use A as the key of a table.** Group the triples by attribute and
+order each group by entity ID. Within the `:salary` group, A always means
+`:salary`. That leaves just E and V to store for each fact. The database
+packs them into two parallel arrays per block.
+
+In the bottom section of the diagram, each horizontal strip is an array.
+The three populated attributes each fit in one block. Every E array is
+a `Uint32Array` containing `[101 102 103]`. Each V array suits its data.
+
+| Table key | What the value column holds | How to read Bob's entry |
+| --- | --- | --- |
+| `:name` | Distinct strings `["Maya" "Bob" "Nora"]` | Read `"Bob"` directly. |
+| `:dept` | One-byte codes `[0 0 1]` in a `Uint8Array` | Code `0` selects `:engineering` from `[:engineering :sales]`. |
+| `:salary` | Integers `[120000 95000 105000]` in an `Int32Array` | Read `95000` directly. |
+
+In `[102 :salary 95000]`, the attribute selects the table. Finding `102`
+in the second position of E gives us the position to read in V.
+`d/datoms` returns the corresponding pairs in entity order, resolving
+any dictionary codes for the caller.
+
+```clojure
+(vec (d/datoms staff :salary))
+;; => [[101 120000] [102 95000] [103 105000]]
+
+(vec (d/datoms staff :dept))
+;; => [[101 :engineering] [102 :engineering] [103 :sales]]
+
+(d/string-block staff :name 102)
+;; => {:entities [101 102 103] :strings ["Maya" "Bob" "Nora"] :codes nil}
+```
+
+The three views explain the representation. The [initial loader](../src/re_frame2/dataflow/facts.cljs)
+can group values directly from the input maps. It doesn't need to build
+a separate nine-row table of triples.
+
+## How the query reads the columns
+
+Which engineers earn at least $100,000? Predict which IDs pass each
+condition, then run the query.
+
+```clojure
+(d/q '[:find ?e ?name
+       :where [?e :dept :engineering]
+              [?e :salary ?pay]
+              [(>= ?pay 100000)]
+              [?e :name ?name]]
+     staff)
+;; => #{[101 "Maya"]}
+```
+
+The department test yields `[101 102]`. The salary test yields `[101 103]`.
+Intersecting the sorted IDs leaves `[101]`. Only then does this query need
+to look up a name. The engine can use this route because the amount is
+discarded after the comparison. Returning the actual pay as well requires
+keeping that value. A [materialised view](queries.md) maintains the result
+across edits.
+
+## What if a value is missing or repeated?
+
+**Positions line up within one EV table. Across tables, match IDs.**
+To see why, remove Bob's salary and record that Maya mentors both Bob
+and Nora. Keep `staff` so you can inspect either snapshot.
+
+```clojure
+(def revised
+  (d/db-with staff [[:db/retract 102 :salary]
+                    {:db/id 101 :mentors [102 103]}]))
+
+(vec (d/datoms revised :salary))
+;; => [[101 120000] [103 105000]]
+
+(set (d/datoms revised :mentors))
+;; => #{[101 102] [101 103]}
+
+(d/pull revised [:name :mentors] 101)
+;; => {:db/id 101 :name "Maya" :mentors #{102 103}}
+
+(:salary (d/pull staff [:salary] 102)) ;; => 95000
+```
+
+* **Absent.** Bob has no slot in the revised salary table. Nora is now
+  second in `:salary` and third in `:name`. Her ID is still `103` in both.
+  A known salary of zero occupies a slot. The database rejects `nil`.
+* **Single value.** Each employee has at most one salary. Replacing it
+  changes the amount in the child snapshot.
+* **Multiple values.** Maya's ID appears twice in `:mentors`, once for
+  each distinct reference. Reasserting the same pair adds nothing.
+  The order of values for the same ID has no significance.
 
 ## What does this choice cost?
 
-A new attribute needs its own table. Other tables stay untouched.
-A query about pay can scan a contiguous numeric column. The other side
-of that trade is repeated IDs and a separate lookup for every requested
-attribute when reconstructing an entity. For `pull`, a directory records
-which attributes each entity has. It saves searching every table to learn
-where that employee occurs.
+A salary scan can read one contiguous numeric column per block. The
+trade-off is repeated IDs and a separate lookup per requested attribute
+when reconstructing an entity. A directory records which attributes
+each entity has so `pull` can skip tables where it has no facts.
 
-For the ten facts above, E consumes 40 bytes. With one block per attribute,
-V consumes 3 bytes for the team codes, 8 for the two salaries and 8 for the
-two references. That is **59 bytes of typed buffers**.
-The array of name strings, dictionaries, attribute map, directory, reverse index and object
-overheads all occupy additional memory. For a dataset this small they can
-easily dominate. The figure is an accounting example, not a heap estimate.
+Count the typed buffers in both snapshots separately.
+
+| Buffer | Original directory | Revised directory |
+| --- | ---: | ---: |
+| Entity IDs, four bytes per fact | 36 bytes | 40 bytes |
+| Department codes, one byte each | 3 bytes | 3 bytes |
+| Salaries, four bytes each | 12 bytes | 8 bytes |
+| Mentor references, four bytes each | 0 bytes | 8 bytes |
+| **Total typed buffers** | **51 bytes** | **59 bytes** |
 
 ```clojure
-(reduce + (map #(:bytes (d/table-info staff %))
-               [:name :team :salary :mentors]))
-;; => 59
+(defn typed-bytes [db]
+  (reduce + (map #(:bytes (d/table-info db %))
+                 [:name :dept :salary :mentors])))
+
+(typed-bytes staff)   ;; => 51
+(typed-bytes revised) ;; => 59
 ```
 
-An attribute table is a logical unit of storage. It can span many immutable
-blocks in memory. Creating a table requires no separate file, database
-connection or worker. A snapshot is a value holding the roots of these
-structures. [Saving a snapshot](values.md#save-and-restore) serialises
+There are nine facts in `staff` and ten in `revised`. The three distinct
+names need no typed code buffer. The array of string references, text,
+dictionaries, attribute map, directory, indexes and object overhead all
+use additional memory. They can dominate a database this small. Shared
+buffers also mean that adding the two totals would count some bytes twice.
+
+An attribute table can span many immutable blocks. Each table lives
+within the database value and needs no separate file, connection or
+worker. [Saving a snapshot](values.md#save-and-restore) serialises the
 supplied facts and view definitions.
 
-For the low-level mechanics continue below. For the connection to DataScript,
-think of selecting one attribute in an attribute-first index. This design gives
-that selection its own typed columns and represents the version through the
-database value. The rows have no transaction-time field.
+If you know DataScript, think of selecting one attribute in an
+attribute-first index. This design gives that selection its own typed
+columns. The database value represents the version. The rows have no
+transaction-time field.
 
 ## Layout
 
@@ -196,13 +254,13 @@ has the offset into E. A prefix search must still examine each path. The
 choice is local to a block, so both layouts can coexist in one table.
 If you often look up a single exact value, consider `:index? true`.
 
-To inspect a small example, `(d/string-block staff :name 102)` returns
-`{:entities [102 103 104] :strings ["Maya" "Nora" "Eli"] :codes nil}`.
-When names repeat, `:codes` is a vector of offsets into `:strings`. This
-diagnostic copies the whole block containing the requested entity into
+In the [directory example](#3-a-pair-of-columns-for-each-attribute),
+`d/string-block` returns `:codes nil` for three different names. When
+names repeat, `:codes` is a vector of offsets into `:strings`. This
+diagnostic copies the block containing the requested entity into
 persistent values. It returns `nil` for an absent fact. Use `d/pull` for
-ordinary entity reads. Code numbers are private to a block and can change
-when it is rewritten.
+ordinary entity reads. Code numbers are private to a block and can
+change when the block is rewritten.
 
 ## Reading
 
