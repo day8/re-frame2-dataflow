@@ -8,6 +8,36 @@ contiguous typed array in each block.
 The [columnar EAV walkthrough](storage.md) shows how ten facts become
 four typed tables and how a query joins them by entity ID.
 
+## Follow one edit
+
+Take [Bob's second raise](../README.md#give-bob-two-raises). He earns
+105,000 and the query lists engineers earning at least 100,000. Where
+does the work stop when his salary becomes 115,000?
+
+1. In [`dataflow.cljs`](../src/re_frame2/dataflow.cljs), `db-with`
+   calls `with` to edit the snapshot. The transaction report contains
+   both the changed facts and the changes to each view.
+2. In [`facts.cljs`](../src/re_frame2/dataflow/facts.cljs), `transaction`
+   resolves the edit to two signed pairs for `:salary`,
+   `{[102 105000] -1 [102 115000] 1}`.
+3. `publish` calls `apply-delta` in [`storage.cljs`](../src/re_frame2/dataflow/storage.cljs).
+   The salary block gets a new value buffer. The entity IDs and the
+   name and department columns stay shared with the parent snapshot.
+4. Back in `dataflow.cljs`, `step-plan` calls `advance` in
+   [`flow.cljs`](../src/re_frame2/dataflow/flow.cljs). Both salaries pass
+   the filter. Once `prune` drops the salary, Bob's two changes cancel.
+   The name lookup has no work and the answer keeps its identity.
+
+To trace a fresh `d/q` instead, start at `compile-query` and `batch` in
+[`query.cljs`](../src/re_frame2/dataflow/query.cljs). Live subscriptions
+use the same query compiler. [`live.cljs`](../src/re_frame2/dataflow/live.cljs)
+ties their plans to re-frame2 reactions.
+
+The library has 14 handwritten ClojureScript files (2,166 lines) and a
+40-line [C kernel](../wasm/select.c) for optional SIMD. This count includes
+comments and blank lines. It excludes the generated Wasm byte array,
+tests, tools and sample apps. The core requires only ClojureScript.
+
 ## Invariants
 
 1. A transaction is a pure function of a database and a sequence of edits.

@@ -2,19 +2,31 @@
 
 [![Tests](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml/badge.svg)](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml)
 
-**re-frame2-dataflow** is an in-memory database for ClojureScript. Write a
-Datalog query once and keep its answer up to date as people edit the data.
-Each database is an immutable value you can save, undo or branch.
+**re-frame2-dataflow** is an immutable, in-memory database for ClojureScript.
+Write a Datalog query once and keep the answer up to date as people edit
+the data. Every snapshot is a value you can keep, return to or branch from.
 
-Its **novel columnar implementation of entity–attribute–value (EAV)**
-combines typed columns, compact string dictionaries and optional
-WebAssembly SIMD. Use it on its own or in re-frame2.
+At its heart is a **novel columnar implementation of the entity–attribute–value
+(EAV) model** built for modern browsers. Each attribute has its own
+[pair of columns](#how-it-works). JavaScript typed arrays hold numeric
+values directly and compact dictionary codes stand in for repeated
+strings. Optional WebAssembly SIMD lets a salary filter check four
+integers at a time.
 
-| What you need | What to use |
-| --- | --- |
-| An answer for one snapshot | Run [`d/q`](docs/queries.md) directly. |
-| A list that stays current while a panel is open | Register [`live/query`](docs/re-frame2.md). The last unsubscribe releases the query. |
-| A calculation shared by other queries | Name it with [`d/materialise`](docs/queries.md#compose-views) and read it with `d/view`. |
+* **Small download.** In our [sample re-frame2 app](docs/measurements.md#browser-bundle-size),
+  the database adds **17.5 KiB** gzipped with a one-off query or **19.4 KiB**
+  with a live subscription.
+* **Fast reads and edits.** In a [Chromium benchmark](#performance) with
+  16,384 people, the median time to count people by team is **0.5 ms**.
+  Changing 128 salaries and keeping a query up to date takes **1.2 ms**.
+* **A codebase you can follow.** The core needs only ClojureScript. The
+  implementation spans about 2,200 handwritten lines, including the SIMD
+  kernel. [Trace one edit through the source](docs/design.md#follow-one-edit)
+  to see why a pay rise can leave a query result untouched.
+
+Use it [on its own](#give-bob-two-raises) to query a database value, or
+[with re-frame2](docs/re-frame2.md) to keep a query active while a screen
+is open. The last unsubscribe releases the query.
 
 ## How it works
 
@@ -31,10 +43,10 @@ Salary        │ 85000 │ 95000 │ 120000 │
               └───────┴───────┴────────┘
 ```
 
-* **Column scans and SIMD.** A salary filter can scan packed integers
-  without reading names. [Opt-in WebAssembly SIMD](docs/simd.md) compares
-  four signed 32-bit integers at a time. Scalar JavaScript is the default
-  and the fallback.
+* **Column scans and SIMD.** In this block, a `Uint32Array` holds the IDs
+  and an `Int32Array` holds the salaries. A salary filter can skip every
+  name and department. [Enable SIMD](docs/simd.md) for integer comparisons
+  or use the default JavaScript scan.
 * **Compact strings.** Each block stores repeated spellings once and uses
   1-, 2- or 4-byte codes. A prefix filter can test each distinct label
   once per block. When all strings differ, their positions supply the
@@ -46,9 +58,8 @@ Salary        │ 85000 │ 95000 │ 120000 │
   answers](docs/queries.md#compose-views) from additions and retractions.
   Opposing changes can cancel before reaching later stages. An unchanged
   maintained result keeps its object identity.
-* **Subscription lifetimes.** In [re-frame2](docs/re-frame2.md), readers of
-  the same query share a plan. Different queries can share a lookup index.
-  The last unsubscribe releases the plan and any indexes it alone needed.
+* **Shared work.** In [re-frame2](docs/re-frame2.md), readers of the same
+  query share a plan. Different queries can share a lookup index.
 
 [Follow ten facts into memory](docs/storage.md) or try the example below.
 
@@ -69,6 +80,12 @@ parsing are outside the timer. The [measurement guide](docs/measurements.md)
 covers live subscriptions, SIMD, memory use and how to run the benchmarks.
 
 ## Start here
+
+| What you need | What to use |
+| --- | --- |
+| An answer for one snapshot | Run [`d/q`](docs/queries.md) directly. |
+| A list that stays current while a panel is open | Register [`live/query`](docs/re-frame2.md) as a subscription handler. |
+| A calculation shared by other queries | Name it with [`d/materialise`](docs/queries.md#compose-views) and read it with `d/view`. |
 
 Use Node 24 and JDK 21. The first build downloads compiler dependencies.
 From a terminal, clone the project and run the worked examples.
