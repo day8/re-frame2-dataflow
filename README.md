@@ -6,6 +6,9 @@
 in-memory entity–attribute–value (EAV) database with
 incrementally maintained Datalog views.
 
+> [!WARNING]
+> This is just a prototype.
+
 ## What's interesting?
 
 * **Novel columnar storage.** The database groups EAV facts by attribute
