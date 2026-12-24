@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Materialised views · re-frame2 dataflow</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg viewBox="0 0 44 44" fill="none" aria-hidden="true">
+          <rect width="44" height="44" rx="12" fill="#184AD0"/>
+          <path d="M8 22H16Q20 22 22 18T28 14H36 M8 22H16Q20 22 22 26T28 30H36" stroke="#FFF" stroke-width="2.4"/>
+          <circle cx="10" cy="22" r="4" fill="white"/>
+          <circle cx="33" cy="14" r="4" fill="#CDF789"/>
+          <circle cx="33" cy="30" r="4" fill="white"/>
+        </svg>
+        <span>re-frame2 <strong>dataflow</strong></span>
+      </div>
+      <div class="actions">
+        <button type="button" class="plain" id="reset">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8a7 7 0 1 1 1 7M4 3v5h5"/></svg>Reset
+        </button>
+        <button type="button" class="outlined" id="query-open" aria-haspopup="dialog">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 5-5 5 5 5m8-10 5 5-5 5M12 2 8 18"/></svg>View query
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <p class="eyebrow">Materialised views</p>
+        <h1 id="title">Give Bob a raise. <em>Twice.</em></h1>
+      </div>
+      <p>We’re tracking engineers earning at least <b>$100,000</b>. Click <b>+$10k</b> twice for Bob. Both raises change his pay. How many change the list?</p>
+    </section>
+
+    <noscript>Enable JavaScript to run the database in this tab.</noscript>
+    <p id="loading" role="status">Starting the database…</p>
+    <div id="playground" hidden>
+      <div class="panels">
+        <section class="pane input" aria-labelledby="input-title">
+          <div class="bar">
+            <h2 id="input-title">Employees</h2>
+            <span class="pill mono" id="current"></span>
+          </div>
+          <p class="sub">Choose a person, then make an edit.</p>
+          <table>
+            <thead><tr><th scope="col">Name</th><th scope="col">Team</th><th scope="col">Salary</th></tr></thead>
+            <tbody id="employees"></tbody>
+          </table>
+          <div class="editing box">
+            <p>Editing <b id="selected-name"></b></p>
+            <div class="edit-actions">
+              <button type="button" id="raise" class="solid">+$10k</button>
+              <button type="button" id="lower" class="outlined">−$10k</button>
+              <button type="button" id="transfer" class="outlined"></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="pane middle" aria-labelledby="changes-title">
+          <div class="bar">
+            <h2 id="changes-title">Changes</h2>
+            <span class="mono" id="transition"></span>
+          </div>
+          <p class="sub" id="changes-caption"></p>
+          <div id="change-set"></div>
+          <p class="explanation" id="why"></p>
+        </section>
+
+        <section class="pane result" aria-labelledby="view-title">
+          <div class="bar">
+            <h2 id="view-title">Senior engineers</h2>
+            <span id="view-count" class="pill mono"></span>
+          </div>
+          <p class="sub">The view stores IDs and names.</p>
+          <ul id="members"></ul>
+          <div class="identity box">
+            <strong id="identity"></strong>
+            <p id="identity-caption"></p>
+          </div>
+        </section>
+      </div>
+
+      <section class="history" aria-labelledby="history-title">
+        <div class="bar">
+          <h2 id="history-title">Database history</h2>
+          <button type="button" id="undo" class="outlined">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8h10a5 5 0 0 1 5 5v3M7 3 2 8l5 5"/></svg>Undo
+          </button>
+        </div>
+        <p class="sub">Each edit keeps the previous database intact. Select an older version and edit it to start a new branch.</p>
+        <div class="scroll" id="timeline">
+          <div id="versions"></div>
+        </div>
+      </section>
+
+      <div class="bar verification">
+        <p id="verified" role="status">Compare this view with a fresh query on the selected database.</p>
+        <button type="button" class="plain" id="verify">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 10 3 3 5-6"/><circle cx="10" cy="10" r="8"/></svg>
+          Verify result
+        </button>
+      </div>
+      <p role="status" class="sr" id="announce"></p>
+    </div>
+  </main>
+
+  <dialog id="query" aria-labelledby="query-title">
+    <div class="bar">
+      <h2 id="query-title">The Datalog query</h2>
+      <form method="dialog"><button class="plain" aria-label="Close" autofocus>Close ×</button></form>
+    </div>
+    <p>Each clause mentions the same employee, <code>?e</code>. Only that ID and the matching name appear in the result.</p>
+    <pre id="datalog"></pre>
+    <p>A materialised view keeps the answer in the database. The transaction report tells us which rows entered or left.</p>
+    <pre>(def db (d/materialise db0 :seniors query))
+(def report (d/with db [{:db/id 102 :salary 105000}]))
+(d/view (:db-after report) :seniors)</pre>
+    <p>The playground runs this code locally on six fictional people. <b>Verify result</b> runs the query again using <code>d/q</code> and checks equality.</p>
+  </dialog>
+  <script src="./js/main.js"></script>
+</body>
+</html>

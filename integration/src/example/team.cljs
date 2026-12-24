@@ -1,0 +1,51 @@
+(ns example.team
+  "These registrations work with a UI adapter or the headless smoke test."
+  (:require [re-frame.core :as rf]
+            [re-frame2.dataflow :as d]))
+
+(def seniors
+  '[:find ?e ?name
+    :where
+    [?e :dept :engineering]
+    [?e :salary ?s]
+    [(>= ?s 100000)]
+    [?e :name ?name]])
+
+(defn initial-snapshot []
+  (-> (d/empty-db {:name   {:type :string}
+                   :dept   {:type :keyword}
+                   :salary {:type :int}})
+      (d/db-with [{:db/id 101 :name "Maya" :salary 99000 :dept :engineering}
+                  {:db/id 102 :name "Eli" :salary 120000 :dept :engineering}])
+      (d/materialise :seniors seniors)))
+
+;; Keep the live snapshot and the undo slot together behind one classified path.
+(rf/reg-classification ::snapshots {:sensitive [[::team]]})
+
+(rf/reg-event ::start
+  (fn [{:keys [db]} _]
+    {:db (assoc db ::team {:current (initial-snapshot)})}))
+
+(rf/reg-event ::pay
+  {:sensitive [[:salary]]}
+  (fn [{:keys [db]} [_ {:keys [id salary]}]]
+    (let [current (get-in db [::team :current])
+          updated (d/db-with current [{:db/id id :salary salary}])]
+      {:db (if (identical? updated current)
+             db
+             (assoc db ::team {:current updated :previous current}))})))
+
+(rf/reg-event ::undo
+  (fn [{:keys [db]} _]
+    {:db (if-let [previous (get-in db [::team :previous])]
+           (assoc db ::team {:current previous})
+           db)}))
+
+(rf/reg-sub ::members
+  {:sensitive [[]]}
+  (fn [db _]
+    (d/view (get-in db [::team :current]) :seniors)))
+
+(rf/reg-sub ::headcount
+  {:inputs [[::members]]}
+  (fn [[members] _] (count members)))
