@@ -1,6 +1,7 @@
 (ns re-frame2.dataflow.flow
   "A signed, left-deep join pipeline with persistent arrangements."
   (:require [re-frame2.dataflow.binding :as binding]
+            [re-frame2.dataflow.histogram :as histogram]
             [re-frame2.dataflow.query :as q]
             [re-frame2.dataflow.project :as project]))
 
@@ -70,7 +71,7 @@
            (assoc step :left (left-index (or left {}) left-key dl)))
        out])))
 
-(defn advance
+(defn- join-pipeline
   "Seed a new plan with one empty (or parameter) binding. On every subsequent
    call only the input changes and each stage's previous left index are needed."
   [before after {:keys [steps projection seed] :as plan} changes]
@@ -91,3 +92,8 @@
             next-delta (prune step raw)]
         (recur (inc i) (assoc active i next-step) next-delta
                (conj work (count next-delta)))))))
+
+(defn advance [before after plan changes]
+  (if (:histogram plan)
+    (histogram/advance before after plan changes)
+    (join-pipeline before after plan changes)))

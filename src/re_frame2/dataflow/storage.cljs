@@ -206,6 +206,40 @@
                        (fn [^Block b]
                          (eduction (map #(aget (.-es b) %)) (range (length b)))))))
 
+(defn- add-count! [counts v n]
+  (assoc! counts v (+ n (get counts v 0))))
+
+(defn- count-block! [m ^Block b]
+  (let [dict (.-dictionary b)
+        vs (.-vs b)
+        n (length b)]
+    (if (and dict vs)
+      ;; Each block numbers its own values. Count at those local numbers,
+      ;; then merge by the actual values once per occupied slot.
+      (let [bins (js/Uint32Array. (alength dict))]
+        (dotimes [i n]
+          (let [code (aget vs i)]
+            (aset bins code (inc (aget bins code)))))
+        (loop [i 0 m m]
+          (if (= i (alength bins))
+            m
+            (let [frequency (aget bins i)]
+              (recur (inc i) (if (zero? frequency) m
+                                 (add-count! m (aget dict i) frequency)))))))
+      (let [values (or vs dict)]
+        (loop [i 0 m m]
+          (if (= i n) m
+              (recur (inc i) (add-count! m (aget values i) 1))))))))
+
+(defn value-counts
+  "How many distinct entities have each value? A reverse index already
+   holds those cardinalities. Without one the E column need never be read."
+  [{:keys [index blocks]}]
+  (persistent!
+   (if index
+     (reduce-kv (fn [m v ids] (assoc! m v (count ids))) (transient {}) index)
+     (reduce-kv (fn [m _ token] (count-block! m (block token))) (transient {}) blocks))))
+
 (defn- offsets-where [n hit?]
   (let [out (js/Uint32Array. n)]
     (loop [i 0 j 0]

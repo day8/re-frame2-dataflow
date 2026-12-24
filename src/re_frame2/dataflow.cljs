@@ -151,9 +151,10 @@
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
-  (let [{:keys [deps source reach steps]} (get-in db [:plans k])]
+  (let [{:keys [deps source reach steps histogram projection]} (get-in db [:plans k])]
     (cond-> {:dependencies deps :rows (count (view db k))}
       reach (assoc :closure source)
+      histogram (assoc :value-counts {:attribute histogram :groups (count (:support projection))})
       steps (assoc :steps
                    (mapv (fn [step]
                            (assoc (into {} (filter (comp #{:source :access :kind :cols :expr

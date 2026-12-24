@@ -133,6 +133,30 @@ Timing varies with compilation, machine load and garbage collection.
 These distributions describe one workload. A bulk rewrite, long shared
 prefixes or a change in dictionary width can behave differently.
 
+## Counting by value
+
+The same Chromium fixture compares [fe31fdf](https://github.com/day8/re-frame2-dataflow/tree/fe31fdf)
+with the column counting implementation. This was a separate five-pair
+run with the same page protocol. Each group sample ran once. A membership
+count sample averaged four calls. Timings are milliseconds.
+
+| Operation | Earlier | Column counting |
+| --- | ---: | ---: |
+| Fresh count of people in each of 16 teams | 58.3 | 0.3 |
+| Build that materialised view | 101.5 | 0.3 |
+| Fresh count of members of one team | 1.8 | 0.325 |
+
+The 32 blocks each contain all 16 teams. Building the grouped view reads
+16,384 byte codes, merges 512 block totals by value and retains 16 team
+counts. The earlier generic path built bindings and tracked distinct
+entity and team pairs. Both versions check every team's total against
+1,024. The membership query can now use the length of its ID vector.
+
+This workload favours repeated labels. A unique group per row still needs
+one output tuple per row. The sub-millisecond values are close to the
+browser clock's resolution. Compare the amount of work as well as elapsed
+time. These results say nothing about unrestricted joins or rendering.
+
 ## When to materialise
 
 Use a fresh query for occasional reads, especially when arguments vary.

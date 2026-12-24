@@ -108,3 +108,32 @@ An intermediate total can exceed that range if the final answer fits. The
 input values already have binary64 precision. For decimal currency totals,
 use integer units such as cents and keep the returned total within the
 safe integer range.
+
+## Count people by label
+
+```clojure
+(def by-city '[:find ?city (count ?e) :where [?e :office ?city]])
+(def tracked (d/materialise db :offices by-city))
+(d/explain tracked :offices)
+;; The :value-counts entry reports the source attribute and number of groups.
+```
+
+Each entity can carry a particular value only once. Someone with two offices
+counts once in each city. That makes counting people within one city the
+same as counting its stored rows. A plain projection of distinct cities
+needs exactly the same information about which counts are above zero.
+
+For a single complete attribute with separate entity and value variables,
+the engine can read the size of each reverse-index entry. Without an index
+it counts dictionary codes locally, then merges totals by actual value.
+Code 0 might name Perth in one block and Sydney in another. Direct columns
+contribute one count per row. A maintained view keeps one count per value.
+Moving two people in opposite directions within a transaction leaves the
+totals and the result object unchanged.
+
+This shortcut covers the value alone or the value with `count` or
+`count-distinct` of the entity. A join, another grouping key, a filter or a
+sum can need individual bindings. In a fresh ID-only scan, the number of
+distinct matching IDs is also already known after intersection. A
+`:with` clause that keeps additional values prevents that shortcut.
+See [measurements](measurements.md#counting-by-value).

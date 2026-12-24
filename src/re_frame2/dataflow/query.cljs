@@ -4,6 +4,7 @@
   (:require [clojure.string :as str]
             [re-frame2.dataflow.comparison :as cmp]
             [re-frame2.dataflow.facts :as facts]
+            [re-frame2.dataflow.histogram :as histogram]
             [re-frame2.dataflow.project :as project]
             [re-frame2.dataflow.storage :as storage]))
 
@@ -143,11 +144,18 @@
                           (let [bound (or (:next-bound (peek steps)) (set params))]
                             (conj steps (compile-clause db bound clause))))
                         [] where)
-          seed (zipmap params inputs)]
-      {:seed seed :width (count find)
-       :steps (prune-bindings (select-scan db seed steps) where find with)
-       :deps (into #{} (keep :source) steps)
-       :projection (project/compile-find find (or with []) (:next-bound (peek steps)))})))
+          seed (zipmap params inputs)
+          {:keys [source access terms negative?]} (first steps)
+          [e v] terms
+          plan {:seed seed :width (count find)
+                :steps (prune-bindings (select-scan db seed steps) where find with)
+                :deps (into #{} (keep :source) steps)
+                :projection (project/compile-find find (or with []) (:next-bound (peek steps)))}]
+      (if (and (= 1 (count steps)) (= access :scan) (not negative?)
+               (contains? (:tables db) source) (variable? e) (variable? v) (not= e v)
+               (histogram/fits? find e v))
+        (assoc plan :histogram source)
+        plan))))
 
 (defn unify [terms binding row]
   (loop [b binding i 0]
@@ -263,18 +271,27 @@
                         seed-rows steps)]
     (project/batch projection results)))
 
-(defn batch [db {:keys [seed steps projection]}]
+(defn- scan-batch [db {:keys [seed steps projection]}]
   (if-let [{:keys [entity scans tail]} (membership-prefix db steps seed)]
-    (let [ids (matching-ids db scans)]
-      (if (and (empty? tail) (= [entity] (:terms projection)))
+    (let [ids (matching-ids db scans)
+          terms (:terms projection)]
+      (cond
+        (and (empty? tail) (histogram/counts-only? terms entity))
+        (if (zero? (alength ids)) #{} #{(mapv (constantly (alength ids)) terms)})
+        (and (empty? tail) (= [entity] terms))
         (loop [i 0 out (transient #{})]
           (if (= i (alength ids))
             (persistent! out)
             (recur (inc i) (conj! out [(aget ids i)]))))
-        (run-tail db (map #(assoc seed entity (aget ids %)) (range (alength ids)))
-                  tail projection)))
+        :else (run-tail db (map #(assoc seed entity (aget ids %)) (range (alength ids)))
+                        tail projection)))
     ;; A filter attached to the first scan has already checked its guard.
     (run-tail db [seed] (if (:scan-filter (first steps))
                           (cons (first steps) (subvec steps 2))
                           steps)
               projection)))
+
+(defn batch [db {:keys [histogram projection] :as plan}]
+  (if histogram
+    (histogram/batch (get-in db [:tables histogram]) (:terms projection))
+    (scan-batch db plan)))
