@@ -35,7 +35,7 @@
     (throw (ex-info "Invalid or duplicate attribute" {:attribute a})))
   (when-not (and (map? spec) (contains? valid (:type spec))
                  (every? #{:type :many? :index? :unique? :block-size} (keys spec))
-                 (every? boolean? (vals (select-keys spec [:many? :index? :unique?]))))
+                 (every? #(boolean? (get spec % false)) [:many? :index? :unique?]))
     (throw (ex-info "Invalid attribute specification" {:attribute a :spec spec})))
   (let [spec (cond-> spec
                (or (:unique? spec) (= :ref (:type spec))) (assoc :index? true))]

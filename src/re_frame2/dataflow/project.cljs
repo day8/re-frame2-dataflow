@@ -1,5 +1,6 @@
 (ns re-frame2.dataflow.project
-  "Projection and incremental grouped aggregates over weighted bindings.")
+  "Projection and incremental grouped aggregates over weighted bindings."
+  (:require [re-frame2.dataflow.binding :as binding]))
 
 (def ^:private operations '#{sum avg min max count count-distinct})
 
@@ -18,17 +19,16 @@
       (when-not (known? v)
         (throw (ex-info "Unbound variable in :with" {:variable v}))))
     (let [aggs (filter seq? terms)
-          keys (filterv symbol? terms)
-          ;; Each argument has at most one frequency index, even when several
-          ;; aggregates use it. A simple count needs only the group size.
-          measures (reduce (fn [m [op v]]
-                             (case op
-                               count m
-                               count-distinct (update m v #(or % :distinct))
-                               (min max) (update m v #(if (= :sum %) % :ordered))
-                               (assoc m v :sum)))
-                           {} aggs)]
-      {:terms terms :keys keys :measures measures
+          keys (into [] (comp (filter symbol?) (distinct)) terms)
+          sums (into #{} (keep (fn [[op v]] (when (#{'sum 'avg} op) v))) aggs)
+          ;; Only distinct counts and extrema need frequencies for retractions.
+          indexes (reduce (fn [m [op v]]
+                            (case op
+                              count-distinct (update m v #(or % :distinct))
+                              (min max) (assoc m v :ordered)
+                              m))
+                          {} aggs)]
+      {:terms terms :keys keys :sums sums :indexes indexes
        :basis (when (seq aggs) (into [] (distinct) (concat keys (map second aggs) with-vars)))
        :support {} :groups {} :result #{}})))
 
@@ -37,19 +37,53 @@
     (throw (ex-info "Expected a finite aggregate number" {:value x})))
   x)
 
-(defn- ordered-sum
-  "Neumaier summation in ascending value order makes rounding independent
-   of the join order and of the transactions leading to this snapshot."
-  [freq]
-  (let [[total correction]
-        (reduce (fn [[s c] [x n]]
-                  (let [y (* x n)
-                        t (+ s y)]
-                    [t (+ c (if (>= (js/Math.abs s) (js/Math.abs y))
-                              (+ (- s t) y)
-                              (+ (- y t) s)))]))
-                [0 0] freq)]
-    (finite (+ total correction))))
+;; Every finite binary64 number is an integer times 2^-1074. Only sums
+;; outside safe-integer arithmetic need a BigInt in those units. Box it
+;; in a hashable value because CLJS does not hash raw BigInts by value.
+(deftype ^:private Exact [units]
+  IEquiv
+  (-equiv [_ other] (and (instance? Exact other) (identical? units (.-units other))))
+  IHash
+  (-hash [_] (hash (.toString units 16))))
+
+(def ^:private bits (js/DataView. (js/ArrayBuffer. 8)))
+
+(defn- units [x]
+  (.setFloat64 bits 0 x)
+  (let [hi (.getUint32 bits 0)
+        exponent (bit-and 2047 (unsigned-bit-shift-right hi 20))
+        fraction (+ (* (bit-and hi 1048575) 4294967296) (.getUint32 bits 4))
+        significand (if (zero? exponent) fraction (+ 4503599627370496 fraction))
+        signed (js/BigInt (if (neg? x) (- significand) significand))]
+    (bit-shift-left signed (js/BigInt (max 0 (dec exponent))))))
+
+(defn- add-number [total x]
+  (if (and (number? total) (js/Number.isSafeInteger x)
+           (js/Number.isSafeInteger (+ total x)))
+    (+ total x)
+    (let [n (+ (if (number? total) (units total) (.-units total)) (units x))
+          i (js/Number (bit-shift-right n (js/BigInt 1074)))]
+      ;; Restore the cheap representation after cancellation.
+      (if (and (js/Number.isSafeInteger i) (identical? n (units i)))
+        i
+        (Exact. n)))))
+
+(defn- rounded [total divisor]
+  (if (number? total)
+    (/ total divisor)
+    ;; Divide the exact total before rounding. Choose a spacing that keeps
+    ;; 53 significant bits, or one unit in the subnormal range.
+    (let [n (.-units total)
+          mag (if (< n 0) (- n) n)
+          d (js/BigInt divisor)
+          shift (max 0 (- (.-length (.toString (/ mag d) 2)) 53))
+          step (bit-shift-left d (js/BigInt shift))
+          q (js/Number (/ mag step))
+          r (- mag (* (js/BigInt q) step))
+          twice (+ r r)
+          up? (or (> twice step) (and (identical? twice step) (odd? q)))
+          result (* (if up? (inc q) q) (js/Math.pow 2 (- shift 1074)))]
+      (finite (if (< n 0) (- result) result)))))
 
 (defn- batch-value [rows [op v]]
   (let [xs (map #(get % v) rows)
@@ -59,18 +93,17 @@
       count-distinct (count (set xs))
       min (reduce min numbers)
       max (reduce max numbers)
-      (let [s (ordered-sum (into (sorted-map) (frequencies numbers)))]
-        (if (= 'sum op) s (/ s (count rows)))))))
+      (rounded (reduce add-number 0 numbers) (if (= 'sum op) 1 (count rows))))))
 
 (defn batch
   "Evaluate from scratch. Operates directly on distinct bindings and groups
    without reading incremental state, indexes or weights."
   [{:keys [terms keys basis]} bindings]
   (if basis
-    (let [rows (into #{} (map #(select-keys % basis)) bindings)]
+    (let [rows (into #{} (map #(binding/retain % basis)) bindings)]
       (into #{} (map (fn [[k group]]
                        (mapv #(if (symbol? %) (get k %) (batch-value group %)) terms)))
-            (group-by #(select-keys % keys) rows)))
+            (group-by #(binding/retain % keys) rows)))
     (into #{} (map #(mapv % terms)) bindings)))
 
 (defn- add-weight [counts row weight]
@@ -85,7 +118,7 @@
   [{:keys [terms basis support]} changes]
   (let [projected (reduce-kv
                    (fn [m b w]
-                     (add-weight m (if basis (select-keys b basis) (mapv b terms)) w))
+                     (add-weight m (if basis (binding/retain b basis) (mapv b terms)) w))
                    {} changes)]
     (reduce-kv
      (fn [[counts delta] row w]
@@ -98,62 +131,47 @@
                     :else delta)]))
      [support {}] projected)))
 
-(defn- update-measure [old mode x w]
-  (when-not (= :distinct mode) (finite x))
-  (let [freq (or (:freq old) (if (= :distinct mode) {} (sorted-map)))
-        next-freq (add-weight freq x w)]
-    ;; Track the sum of absolute values. While it fits, integer addition and
-    ;; removal are exact in any order. A floating group can always be replayed.
-    (if (and (= mode :sum) (js/Number.isSafeInteger x)
-             (or (nil? old) (:bound old)))
-      (let [bound (+ (:bound old 0) (* w (js/Math.abs x)))]
-        (if (js/Number.isSafeInteger bound)
-          {:freq next-freq :bound bound :sum (+ (:sum old 0) (* w x))}
-          {:freq next-freq}))
-      {:freq next-freq})))
-
-(defn- edit-group [measures group row w]
+(defn- edit-group [sums indexes group row w]
   (let [n (+ (:n group 0) w)]
     (when (pos? n)
-      (reduce-kv (fn [g v mode]
-                   (update g v update-measure mode (get row v) w))
-                 (assoc group :n n) measures))))
+      (let [g (reduce (fn [g v]
+                        (assoc g v (add-number (get g v 0) (* w (finite (get row v))))))
+                      (assoc group :n n) sums)]
+        (reduce-kv
+         (fn [g v mode]
+           (let [x (get row v)
+                 freq (or (get-in g [:freq v]) (if (= mode :ordered) (sorted-map) {}))]
+             (when (= mode :ordered) (finite x))
+             (assoc-in g [:freq v] (add-weight freq x w))))
+         g indexes)))))
 
-(defn- finish-group [terms measures k group]
-  ;; Resolve each floating sum just once, even if both sum and avg need it.
-  ;; The old published tuple is also available for the next retraction.
+(defn- finish-group [terms k group]
   (when group
-    (let [g (reduce-kv
-             (fn [g v mode]
-               (if (and (= :sum mode) (nil? (:sum (get g v))))
-                 (assoc-in g [v :sum] (ordered-sum (:freq (get g v))))
-                 g))
-             group measures)
-          value (fn [term]
+    (let [value (fn [term]
                   (if (symbol? term)
                     (get k term)
-                    (let [[op v] term
-                          {:keys [freq sum]} (get g v)]
+                    (let [[op v] term]
                       (case op
-                        count (:n g)
-                        count-distinct (count freq)
-                        min (ffirst freq)
-                        max (ffirst (rseq freq))
-                        sum sum
-                        avg (/ sum (:n g))))))]
-      (assoc g :tuple (mapv value terms)))))
+                        count (:n group)
+                        count-distinct (count (get-in group [:freq v]))
+                        min (ffirst (get-in group [:freq v]))
+                        max (ffirst (rseq (get-in group [:freq v])))
+                        sum (rounded (get group v) 1)
+                        avg (rounded (get group v) (:n group))))))]
+      (assoc group :tuple (mapv value terms)))))
 
-(defn- aggregate [{:keys [keys terms measures groups]} delta]
-  ;; Visit a touched group once to publish its net replacement. No intermediate
-  ;; aggregate value can leak into the output or a downstream join.
+(defn- aggregate [{:keys [keys terms sums indexes groups]} delta]
+  ;; Publish each touched group once, after cancellations. A temporary
+  ;; intermediate sum may exceed binary64 even when the final sum fits.
   (let [edits (reduce-kv
                (fn [m row w]
-                 (let [k (select-keys row keys)]
-                   (assoc m k (edit-group measures (get m k (get groups k)) row w))))
+                 (let [k (binding/retain row keys)
+                       group (get m k (get groups k))]
+                   (assoc m k (edit-group sums indexes group row w))))
                {} delta)]
     (reduce-kv
      (fn [[next-groups result] k edit]
-       (let [g (finish-group terms measures k edit)
+       (let [g (finish-group terms k edit)
              before (:tuple (get groups k))
              after (:tuple g)]
          [(if g (assoc next-groups k g) (dissoc next-groups k))

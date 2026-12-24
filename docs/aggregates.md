@@ -74,24 +74,37 @@ A support count tracks how many bindings produce each basis row. A row
 enters its group on the first supporting match and leaves on the last
 retraction. Removing one of several supporting facts preserves membership.
 
-Each group holds a row count and one frequency index per argument that
-needs it. Min, max, sum and average on the same variable share an ordered
-index. Count alone needs no value index. The engine updates only groups
-touched by membership changes. It compares each group's final tuple with
-its last published tuple and emits the net change. If the answer stays
-equal, the old result set retains its identity.
+Each group holds a count and one running total per variable used by sum
+or average. Those operations need no additional copy of the values. Min,
+max and count-distinct share a frequency index when they use the same
+variable. The index is ordered only when min or max needs it. Keeping the
+frequencies lets the engine remove one instance of a repeated minimum
+without accidentally advancing to the next value.
+
+The engine updates only groups touched by membership changes. It compares
+each group's final tuple with its last published tuple and emits the net
+change. If the answer stays equal, the old result set retains its identity.
+Even then the new snapshot can retain a different underlying count or total.
 
 ## Numeric behaviour
 
-Numbers must be finite. Integer sums update by addition and subtraction
-while the sum of absolute values stays within JavaScript's safe integer
-range. For a floating value or a larger magnitude, the group falls back to
-a deterministic compensated sum in ascending value order. Each value
-contributes its product with its frequency. The fallback visits every
-distinct value in that measure of a changed group. It avoids drift from
-repeatedly subtracting old floating values.
+Numbers must be finite. The engine uses ordinary addition and subtraction
+when both inputs and the result are safe integers. Otherwise it keeps an
+exact running total using JavaScript `BigInt`. Every finite binary64 number
+is an integer multiple of 2⁻¹⁰⁷⁴. Keeping that integer lets a later removal
+cancel the original addition exactly. This costs more arithmetic per update
+than using small integers, but it requires no rescan of other group members.
+When the total becomes a safe integer again the ordinary path resumes.
 
-Ordinary binary64 rounding applies to products, sums beyond the exact
-range and division. A non-finite aggregate sum raises an exception. For
-monetary totals use integer units such as cents and keep absolute totals
-inside the safe range.
+The returned values are JavaScript numbers. Sum and average each round once
+to the nearest binary64 value, with halfway cases going to the even
+significand. Average divides the exact total by the count before rounding.
+This matters even for `[0.1 0.2 0.3]`. The sum rounds to `0.6` and the
+average to `0.2`. Dividing the rounded sum by three gives
+`0.19999999999999998`.
+
+Only a requested result that rounds to infinity raises an overflow error.
+An intermediate total can exceed that range if the final answer fits. The
+input values already have binary64 precision. For decimal currency totals,
+use integer units such as cents and keep the returned total within the
+safe integer range.

@@ -1,6 +1,7 @@
 (ns re-frame2.dataflow.flow
   "A signed, left-deep join pipeline with persistent arrangements."
-  (:require [re-frame2.dataflow.query :as q]
+  (:require [re-frame2.dataflow.binding :as binding]
+            [re-frame2.dataflow.query :as q]
             [re-frame2.dataflow.project :as project]))
 
 (defn- emit [weights tuple change]
@@ -50,7 +51,7 @@
 
 (defn- prune [step delta]
   (if-let [vars (:retain step)]
-    (reduce-kv (fn [m b w] (emit m (select-keys b vars) w)) {} delta)
+    (reduce-kv (fn [m b w] (emit m (binding/retain b vars) w)) {} delta)
     delta))
 
 (defn- advance-step [before after {:keys [kind run left left-key negative?] :as step} dl dr]

@@ -76,6 +76,66 @@
     (is (= #{[1 (/ 1 3)]} (:result kept)))
     (is (= #{[1 (/ 1 3)]} (p/batch initial (take 3 data))))))
 
+(defn- sums [terms xs expected]
+  (let [initial (plan terms '[?e])
+        data (mapv #(row %1 :east %2 :red) (range 1 (inc (count xs))) xs)
+        [state delta] (p/advance initial (frequencies data))]
+    (is (= #{expected} (p/batch initial data)))
+    (is (= #{expected} (:result state)))
+    (is (= {expected 1} delta))
+    (is (= initial (first (p/advance state (zipmap data (repeat -1))))))))
+
+(deftest round-once
+  ;; Independent expected decimal results were computed by converting each
+  ;; input to a rational with Python Fraction, then rounding the result.
+  (sums '[(sum ?x) (avg ?x)] [0.1 0.2 0.3] [0.6 0.2])
+  (sums '[(sum ?x) (avg ?x)] [0.1 0.1 0.1 -0.3]
+        [2.7755575615628914e-17 6.938893903907228e-18])
+  (let [u js/Number.EPSILON
+        tiny js/Number.MIN_VALUE
+        normal (js/Math.pow 2 -1022)
+        large js/Number.MAX_VALUE]
+    (testing "Halfway rounds to the even significand"
+      (sums '[(sum ?x)] [1 (/ u 2)] [1])
+      (sums '[(sum ?x)] [(- (+ 1 u)) (- (/ u 2))] [(- (+ 1 (* 2 u)))])
+      (sums '[(avg ?x)] [0 tiny] [0])
+      (sums '[(avg ?x)] [tiny (* 2 tiny)] [(* 2 tiny)])
+      (sums '[(avg ?x)] [normal (- normal tiny)] [normal]))
+    (testing "Subnormal and normal boundary"
+      (sums '[(sum ?x)] [normal (- tiny)] [(- normal tiny)])
+      (sums '[(sum ?x)] [(- normal tiny) tiny] [normal]))
+    (testing "Only overflow of the requested answer fails"
+      (sums '[(sum ?x)] [large large (- large)] [large])
+      (sums '[(avg ?x)] [large large] [large])
+      (let [r (row 1 :north large :red)
+            s (row 2 :north large :red)
+            initial (plan '[(sum ?x)] '[?e])]
+        (is (thrown? js/Error (p/batch initial [r s])))
+        (is (thrown? js/Error (p/advance initial {r 1 s 1})))))))
+
+(deftest exact-retractions-and-compact-state
+  (let [initial (plan '[(sum ?x) (avg ?x) (count ?e)] [])
+        rows (mapv #(row % :east % :red) (range 1 1025))
+        [before] (p/advance initial (frequencies rows))
+        fractional (row 2000 :east 0.25 :red)
+        [during] (p/advance before {fractional 1})
+        [replayed] (p/advance initial (frequencies (cons fractional rows)))
+        [after] (p/advance during {fractional -1})]
+    (is (= during replayed))
+    (is (= (hash during) (hash replayed)))
+    (is (= before after))
+    (is (number? (get-in after [:groups {} '?x])))
+    (is (empty? (:indexes initial)))
+    (is (nil? (get-in during [:groups {} :freq])))))
+
+(deftest all-keywords-are-data
+  (let [initial (plan '[?d ?d (count-distinct ?tag)] [])
+        rows [(row 1 :cljs.core/not-found 1 :cljs.core/not-found)
+              (row 2 :cljs.core/not-found 1 :blue)]
+        tuples #{[:cljs.core/not-found :cljs.core/not-found 2]}]
+    (is (= tuples (p/batch initial rows)))
+    (is (= tuples (:result (first (p/advance initial (frequencies rows))))))))
+
 (deftest invalid-projections
   (doseq [terms ['[] '[?missing] '[(median ?x)] '[(sum ?other)]
                  '[(count)] '[(sum ?x ?e)] '[:bad]]]
