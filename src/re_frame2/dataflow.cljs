@@ -152,6 +152,6 @@
       steps (assoc :steps
                    (mapv (fn [step]
                            (assoc (select-keys step [:source :access :kind :cols :expr
-                                                    :negative? :scan-filter])
+                                                    :negative? :scan-filter :retain])
                                   :left-keys (count (:left step))))
                          steps)))))

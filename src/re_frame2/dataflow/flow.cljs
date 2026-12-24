@@ -48,6 +48,11 @@
               m))
           out (into #{} (map right-key) (keys delta))))
 
+(defn- prune [step delta]
+  (if-let [vars (:retain step)]
+    (reduce-kv (fn [m b w] (emit m (select-keys b vars) w)) {} delta)
+    delta))
+
 (defn- advance-step [before after {:keys [kind run left left-key negative?] :as step} dl dr]
   (cond
     (and (empty? dl) (empty? dr)) [step {}]
@@ -77,6 +82,7 @@
          output {:stage-deltas work :output-count (count output)}])
       (let [step (nth steps i)
             dr (get changes (:source step))
-            [next-step next-delta] (advance-step before after step delta dr)]
+            [next-step raw] (advance-step before after step delta dr)
+            next-delta (prune step raw)]
         (recur (inc i) (assoc active i next-step) next-delta
                (conj work (count next-delta)))))))

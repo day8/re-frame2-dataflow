@@ -6,7 +6,7 @@
 (defn- id? [x]
   (and (js/Number.isInteger x) (<= 1 x 4294967295)))
 
-(defn- immutable? [x]
+(defn immutable? [x]
   (cond
     (or (keyword? x) (string? x) (boolean? x) (symbol? x) (uuid? x)
         (js/Number.isFinite x)) true
@@ -54,17 +54,18 @@
       (throw (ex-info "Unknown attribute" {:attribute a}))))
 
 (defn- values-at [db pending a e]
-  (or (get pending [a e]) (storage/lookup (table db a) e)))
+  (or (get-in pending [:cells e a]) (storage/lookup (table db a) e)))
 
 (defn- edit [db pending op e a v]
   (check-id e)
   (let [spec (check-base db a)]
     (check-value spec a v)
-    (assoc pending [a e]
-           (case op
-             :db/add (if (:many? spec)
-                       (conj (values-at db pending a e) v) #{v})
-             :db/retract (disj (values-at db pending a e) v)))))
+    (let [after (case op
+                  :db/add (if (:many? spec) (conj (values-at db pending a e) v) #{v})
+                  :db/retract (disj (values-at db pending a e) v))]
+      (cond-> (assoc-in pending [:cells e a] after)
+        (and (= op :db/add) (= :ref (:type spec)))
+        (update-in [:inbound v] (fnil conj #{}) [e a])))))
 
 (defn- entity-map [db pending row]
   (let [e (:db/id row)]
@@ -85,19 +86,16 @@
   (check-id e)
   ;; Include both incoming edges in the old indexes and changes earlier in this batch.
   (let [out (remove (:derived db) (get-in db [:directory e]))
-        initial (reduce #(assoc %1 [%2 e] #{}) pending out)
-        inbound (reduce-kv
-                 (fn [p a spec]
-                   (if (and (= :ref (:type spec)) (not (contains? (:derived db) a)))
-                     (reduce #(edit db %1 :db/retract %2 a e)
-                             p (storage/seek-value (table db a) e))
-                     p)) initial (:schema db))]
-    (reduce-kv
-     (fn [p [a id :as k] vs]
-       (cond (= id e) (assoc p k #{})
-             (= :ref (get-in db [:schema a :type])) (assoc p k (disj vs e))
-             :else p))
-     inbound inbound)))
+        fields (concat out (keys (get-in pending [:cells e])))
+        initial (assoc-in pending [:cells e] (zipmap fields (repeat #{})))
+        with-incoming (reduce-kv
+                       (fn [p a spec]
+                         (if (and (= :ref (:type spec)) (not (contains? (:derived db) a)))
+                           (reduce #(edit db %1 :db/retract %2 a e)
+                                   p (storage/seek-value (table db a) e))
+                           p)) initial (:schema db))]
+    (reduce (fn [p [id a]] (edit db p :db/retract id a e))
+            with-incoming (get-in pending [:inbound e]))))
 
 (defn- apply-op [db pending form]
   (cond
@@ -107,7 +105,7 @@
       (cond
         (and (= 4 (count form)) (#{:db/add :db/retract} op)) (edit db pending op e a v)
         (and (= 3 (count form)) (= :db/retract op))
-        (do (check-id e) (check-base db a) (assoc pending [a e] #{}))
+        (do (check-id e) (check-base db a) (assoc-in pending [:cells e a] #{}))
         (and (= 2 (count form)) (= :db/retractEntity op)) (retract-entity db pending e)
         :else (throw (ex-info "Invalid transaction operation" {:op form}))))
     :else (throw (ex-info "Expected a vector operation or entity map" {:op form}))))
@@ -115,14 +113,18 @@
 (defn transaction [db tx]
   (when-not (sequential? tx)
     (throw (ex-info "Expected a sequence of operations" {})))
-  (reduce-kv
-   (fn [d [a e] after]
-     (let [before (storage/lookup (table db a) e)]
-       (if (= before after)
-         d
-         (let [changes (reduce #(assoc %1 [e %2] -1) (get d a {}) (set/difference before after))]
-           (assoc d a (reduce #(assoc %1 [e %2] 1) changes (set/difference after before)))))))
-   {} (reduce (partial apply-op db) {} tx)))
+  (let [cells (:cells (reduce (partial apply-op db) {:cells {}} tx))]
+    (reduce-kv
+     (fn [d e fields]
+       (reduce-kv
+        (fn [d a after]
+          (let [before (storage/lookup (table db a) e)]
+            (if (= before after)
+              d
+              (let [changes (reduce #(assoc %1 [e %2] -1) (get d a {}) (set/difference before after))]
+                (assoc d a (reduce #(assoc %1 [e %2] 1) changes (set/difference after before)))))))
+        d fields))
+     {} cells)))
 
 (defn publish
   "Install one net attribute change. Check constraints against the complete new table."
@@ -135,21 +137,25 @@
                 (check-id e)
                 (check-value spec a v)))
           t (storage/apply-delta (table db a) changes)
-          many? (:many? spec)
-          derived-one? (and (not many?) (contains? (:derived db) a))
+          derived-one? (and (not (:many? spec)) (contains? (:derived db) a))
+          touched (reduce-kv
+                   (fn [m [e v] w]
+                     (when (and (pos? w) (:unique? spec) (> (count (storage/seek-value t v)) 1))
+                       (throw (ex-info "Unique value already in use" {:attribute a :value v})))
+                     (assoc m e (or (pos? w) (get m e false))))
+                   {} changes)
           directory
           (reduce-kv
-           (fn [m [e v] weight]
-             (when (and (pos? weight) (:unique? spec) (> (count (storage/seek-value t v)) 1))
-               (throw (ex-info "Unique value already in use" {:attribute a :value v})))
-             (when (and derived-one? (pos? weight) (> (count (storage/lookup t e)) 1))
+           (fn [m e added?]
+             (when (and derived-one? added? (> (count (storage/lookup t e)) 1))
                (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
              (cond
-               (pos? weight) (update m e (fnil conj #{}) a)
+               (and added? (contains? (get m e) a)) m
+               added? (update m e (fnil conj #{}) a)
                (seq (storage/lookup t e)) m
                :else (let [ks (disj (get m e) a)]
                        (if (seq ks) (assoc m e ks) (dissoc m e)))))
-           (:directory db) changes)]
+           (:directory db) touched)]
       (-> db (assoc-in [:tables a] t) (assoc :directory directory)))))
 
 (defn pull [db attrs e]

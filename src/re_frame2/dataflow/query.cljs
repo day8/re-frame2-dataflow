@@ -2,6 +2,7 @@
   "Compile a finite, data-only Datalog subset. Both evaluators share the
    language and row matcher. Batch evaluation never uses incremental state."
   (:require [clojure.string :as str]
+            [re-frame2.dataflow.facts :as facts]
             [re-frame2.dataflow.project :as project]
             [re-frame2.dataflow.storage :as storage]))
 
@@ -82,7 +83,7 @@
                  (not (contains? (:tables db) source)) :arranged
                  (= cols [0]) :entity
                  (get-in db [:schema source :index?]) :reverse
-                 (not (variable? (second terms))) :literal
+                 (and (empty? bound) (not (variable? (second terms)))) :literal
                  :else :arranged)]
     (when (or (some nil? terms) (and negative? (not (every? bound vars))))
       (fail "Negation requires bound variables or wildcards. Nil is not a fact." clause))
@@ -110,7 +111,24 @@
       (assoc-in steps [0 :scan-filter] [op c])
       steps)))
 
+(defn- live-variables [terms]
+  (into #{} (filter variable?) (tree-seq sequential? seq terms)))
+
+(defn- prune-bindings [steps clauses find with]
+  ;; A discarded variable may have several witnesses. The edge still carries
+  ;; their weight, so a later retraction cannot erase a surviving answer.
+  (loop [i (dec (count steps)) live (live-variables [find with]) out steps]
+    (if (neg? i)
+      out
+      (let [bound (:next-bound (steps i))
+            keep-vars (filterv live bound)]
+        (recur (dec i) (into live (live-variables (clauses i)))
+               (if (= (count bound) (count keep-vars)) out
+                   (assoc-in out [i :retain] keep-vars)))))))
+
 (defn compile-query [db query inputs]
+  (when-not (and (facts/immutable? query) (every? facts/immutable? inputs))
+    (fail "Queries and inputs must use immutable finite values" :query))
   (let [{:keys [find where in with]} (sections query)
         params (vec (rest in))]
     (when-not (and (seq where) (seq find) (or (nil? in) (= '$ (first in)))
@@ -122,7 +140,7 @@
                             (conj steps (compile-clause db bound clause))))
                         [] where)]
       {:seed (zipmap params inputs) :width (count find)
-       :steps (select-scan db steps)
+       :steps (prune-bindings (select-scan db steps) where find with)
        :deps (into #{} (keep :source) steps)
        :projection (project/compile-find find (or with []) (:next-bound (peek steps)))})))
 
@@ -192,7 +210,7 @@
     (if negative? (when (empty? matches) [binding]) matches)))
 
 (defn batch [db {:keys [seed steps projection]}]
-  (let [db (arrange db steps)
+  (let [db (arrange (assoc db :arrangements {}) steps)
         results (reduce (fn [bs {:keys [kind run] :as step}]
                           (if (= kind :expression)
                             (keep run bs)
