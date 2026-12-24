@@ -70,6 +70,69 @@ machine. The sequences were run in fixed order, and the samples are sensitive
 to JIT, garbage collection and concurrent activity. The results do not establish
 a general speed ranking or browser latency.
 
+## String columns and retained versions in Chromium
+
+`npm run bench:browser` builds the browser fixture and runs it in headless
+Chromium. To compare two releases, save the older `out/perf/main.js` outside
+the build directory and pass its path to the current script.
+
+```sh
+npm run bench:browser -- /path/to/older/main.js
+```
+
+This run compares [3ee6f8a](https://github.com/day8/re-frame2-dataflow/tree/3ee6f8a)
+with [59bc2ff](https://github.com/day8/re-frame2-dataflow/tree/59bc2ff) on
+Windows, Chromium 147.0.7727.15, 24 December 2026. Both release builds
+use 16,384 people, 16 team labels, unique profile paths, integer salaries
+and a maintained view filtered by team and salary. Neither string attribute
+has a reverse index. The two builds took turns going first across five pairs
+of fresh pages in the same browser. Each page discarded four warmups and
+reported the median of 15 samples. The table gives the median of those five
+page medians in milliseconds.
+
+| Work | Earlier | With string and edit changes |
+| --- | ---: | ---: |
+| Find all 1,024 IDs in one team | 1.388 | 0.681 |
+| Find one profile path | 0.869 | 0.075 |
+| Look up an absent path | 0.944 | 0.075 |
+| 128 team changes | 35.0 | 3.1 |
+| 128 path renames | 61.2 | 2.5 |
+| 128 pay changes | 22.5 | 2.5 |
+
+Each query sample times 16 calls and divides by 16. Each edit sample
+applies 128 separate transactions to different people. Team and pay edits
+can affect the view. A path edit leaves it untouched. The fixture validates
+the answer at the end of each sample, including the edited values, the
+original parent and agreement with a fresh query. Initial loading, validation,
+rendering and retained-history accounting are outside the timer.
+
+The newer build also supports literal text tests. Matching the same 1,024
+IDs by team prefix took 1.044 ms. A substring absent from every team took
+0.075 ms. A profile prefix matching one path took 1.256 ms. Each block had
+only 16 team labels to test, but every profile path needed a string test.
+Use exact equality when you know the entire value.
+
+### How much did undo keep alive?
+
+The same edits were applied again, retaining all 129 versions and counting
+unique typed buffers and dictionary slots for the changed attribute.
+
+| Attribute | Typed bytes before → after | Dictionary slots before → after |
+| --- | ---: | ---: |
+| Team | 409,600 → 147,456 | 2,560 → 512 |
+| Profile path | 491,520 → 65,536 | 81,920 → 81,920 |
+| Pay | 655,360 → 393,216 | 0 → 0 |
+
+Profile paths still occupy 81,920 reference slots across the history.
+Each rename copies a block of references. Its ID array stays shared and
+the direct layout has no code array. These figures exclude the text,
+reference sizes, indexes, view state and JavaScript object overhead. They
+cannot establish total heap consumption. See [storage](storage.md#two-kinds-of-string-column).
+
+Timing varies with compilation, machine load and garbage collection.
+These distributions describe one workload. A bulk rewrite, long shared
+prefixes or a change in dictionary width can behave differently.
+
 ## When to materialise
 
 Use a fresh query for occasional reads, especially when arguments vary.

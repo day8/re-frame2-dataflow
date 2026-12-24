@@ -59,11 +59,21 @@
      :unique-prefix (search '[:find ?e :where [?e :path ?s] [(starts-with? ?s "profile/7000")]]
                             #(= (:db/id %) 7000))}))
 
+(def grouped '[:find ?label (count ?e) :where [?e :team ?label]])
+(def count-members '[:find (count ?e) :where [?e :team "team/0"]])
+
+(defn- grouping [base]
+  (let [expected (into #{} (map (fn [i] [(str "team/" i) (/ n 16)])) (range 16))]
+    {:groups (measure 1 #(d/q grouped base) #(check expected %))
+     :build-groups (measure 1 #(d/materialise base :groups grouped)
+                            #(check expected (d/view % :groups)))
+     :count-members (measure 4 #(d/q count-members base) #(check #{[(/ n 16)]} %))}))
+
 (defn- run []
   (let [tx (mapv employee (range 1 (inc n)))
         base (d/materialise (d/db-with (d/empty-db schema) tx) :eligible eligible)]
     (clj->js
-     {:rows n :edits edits :queries (queries base tx)
+     {:rows n :edits edits :queries (merge (queries base tx) (grouping base))
       :team (edit-case base :team #(str "team/" (mod (inc %) 16)))
       :path (edit-case base :path #(str "renamed/" %))
       :pay (edit-case base :pay #(+ 170000 %))})))
