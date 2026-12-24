@@ -3,7 +3,7 @@
 Two people earn 100 each on the same team. The payroll should be 200.
 Why might a query return 100?
 
-[Start a ClojureScript REPL](../README.md#start-here) and run the blocks in
+[Start a ClojureScript REPL](README.md#start-a-clojurescript-repl) and run the blocks in
 order. If you're new to `:find` and `:where`, [read a query](queries.md) first.
 
 ## Look at the rows before adding

@@ -20,7 +20,7 @@ incrementally maintained Datalog views.
   the database and a one-off query add **17.5 KiB** of gzipped JavaScript.
 * **Incremental updates.** The library uses ideas from [differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
   to keep materialised views up to date as facts are added or retracted.
-* **Standalone or with re-frame2.** [Query a snapshot directly](#start-here)
+* **Standalone or with re-frame2.** [Query a snapshot directly](#2-ask-once)
   or [keep a query active while a screen is open](docs/re-frame2.md).
 
 **[Documentation and tutorials](docs/README.md)**
@@ -86,43 +86,12 @@ in both results, so we look up just one name, Maya.
 * **Shared work.** In [re-frame2](docs/re-frame2.md), readers of the same
   query share a plan. Different queries can share a lookup index.
 
-## Start here
-
-| What you need | What to use |
-| --- | --- |
-| An answer for one snapshot | Run [`d/q`](docs/queries.md) directly. |
-| A list that stays current while a panel is open | Register [`live/query`](docs/re-frame2.md) as a subscription handler. |
-| A calculation shared by other queries | Name it with [`d/materialise`](docs/queries.md#compose-views) and read it with `d/view`. |
-
-Use Node 24 and JDK 21. The first build downloads compiler dependencies.
-From a terminal, clone the project and run the worked examples.
-
-```sh
-git clone https://github.com/day8/re-frame2-dataflow.git
-cd re-frame2-dataflow
-npm ci
-npm run tutorial
-```
-
-The command prints each example's result beside its source location, then
-a `PASS` summary. It runs the ClojureScript examples from this page and the
-linked lessons. It needs no server, browser or re-frame2 checkout.
-
-* **Prefer to experiment visually?** [Open the playground](#run-the-playground)
-  to edit a six-person directory and watch the query update.
-* **Prefer to type?** Run `npx shadow-cljs node-repl` in this directory.
-  Wait for `ready!`, which can appear after the first prompt. Paste the
-  ClojureScript blocks below in order. If you see `No available JS runtime`,
-  wait for `ready!` and retry. Enter `:repl/quit` to exit.
-  Text after `;; =>` is the expected result. In a set or map the order
-  of entries can vary. Start a fresh session for each lesson.
-
 ## Give Bob two raises
 
 Let's build the directory panel that lists engineers earning at least
 $100,000. Bob is an engineer earning $95,000. He gets two $10,000 raises.
-Which raise changes the list? Remember that the panel shows IDs and names
-only.
+The panel shows only IDs and names. Which raise changes the list?
+[Run the example](docs/README.md#run-the-examples) to check your prediction.
 
 ### 1. Store the three employees
 
@@ -206,7 +175,8 @@ subscription owns the query and leaves your snapshots alone.
 ## Run the playground
 
 The playground adds three employees to the directory. Maya and Zoe
-qualify at the start. After [setup](#start-here), run `npm run demo` and open
+qualify at the start. After [setup](docs/README.md#run-the-examples),
+run `npm run demo` and open
 [localhost:8097](http://localhost:8097). Select **Reset**, give Bob two
 raises and choose **Verify result**. Compare the changes to his salary and
 to the list. [Continue the walkthrough](docs/playground.md) to explore

@@ -8,7 +8,7 @@ If user 1 unfollows one person, can they still reach the writer?
 1 → 3 → 4
 ```
 
-[Start a ClojureScript REPL](../README.md#start-here) and run the blocks
+[Start a ClojureScript REPL](README.md#start-a-clojurescript-repl) and run the blocks
 in order. An arrow means “follows”. Each `:db/add` below records one arrow.
 
 ## Follow one or more links

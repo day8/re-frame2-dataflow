@@ -7,7 +7,7 @@ entities and values.
 
 ## Check the answer with both settings
 
-Start in a [fresh ClojureScript REPL](../README.md#start-here). Predict
+Start in a [fresh ClojureScript REPL](README.md#start-a-clojurescript-repl). Predict
 which IDs survive an inclusive threshold of 100. The fifth value lets
 you check the tail after a group of four.
 

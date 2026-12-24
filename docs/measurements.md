@@ -16,7 +16,7 @@ query active across many edits. Those two workloads pay for different things.
 ## Run the benchmarks
 
 Start at the repository root with Node and a JDK as described in
-[setup](../README.md#start-here).
+[setup](README.md#run-the-examples).
 
 ```sh
 npm ci

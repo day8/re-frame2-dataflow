@@ -15,7 +15,7 @@ works in Engineering and earns $95,000. The ID tells us which employee
 the other three fields describe.
 
 You can submit these rows as maps. To follow along, open a
-[fresh ClojureScript REPL](../README.md#start-here) and run the examples
+[fresh ClojureScript REPL](README.md#start-a-clojurescript-repl) and run the examples
 in order. The schema also declares an optional `:mentors` attribute that
 we'll use later. It has no facts yet.
 
