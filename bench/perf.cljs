@@ -33,7 +33,9 @@
                     (let [e (inc (mod (* i 521) n))]
                       [[:db/add e a (replacement e)]]))
                   (range edits))
+        batch (mapv first txs)
         apply-all #(reduce d/db-with base txs)
+        apply-batch #(d/db-with base batch)
         snapshots (vec (reductions d/db-with base txs))
         verify! (fn [db]
                   (check (d/q eligible db) (d/view db :eligible))
@@ -41,8 +43,11 @@
                     (check v (get (d/pull db [a] e) a))
                     (check (get (employee e) a) (get (d/pull base [a] e) a))))]
     (verify! (peek snapshots))
+    (check (d/snapshot (peek snapshots)) (d/snapshot (apply-batch)))
     {:initial (d/retained-info [base] a)
      :history (d/retained-info snapshots a)
+     :two-versions (d/retained-info [base (apply-batch)] a)
+     :one-transaction (measure 1 apply-batch verify!)
      :edit-batch (measure 1 apply-all verify!)}))
 
 (defn- queries [base tx]

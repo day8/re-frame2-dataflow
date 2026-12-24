@@ -18,7 +18,9 @@ function summarise(runs) {
     result.queries[key].ms = median(r => r.queries[key].ms)
   }
   for (const key of ['team', 'path', 'pay']) {
-    result[key]['edit-batch'].ms = median(r => r[key]['edit-batch'].ms)
+    for (const op of ['edit-batch', 'one-transaction']) {
+      if (result[key][op]) result[key][op].ms = median(r => r[key][op].ms)
+    }
   }
   return result
 }
