@@ -29,6 +29,8 @@ Use it [on its own](#start-here) to query a database value, or
 [with re-frame2](docs/re-frame2.md) to keep a query active while a screen
 is open. The last unsubscribe releases the query.
 
+**[Documentation and tutorials](docs/README.md)**
+
 ## How it works
 
 Imagine you're building an employee directory. One panel lists the IDs
@@ -228,29 +230,6 @@ in `:source-paths`. The library needs only ClojureScript at runtime.
 ```edn
 {:deps {day8/re-frame2-dataflow {:local/root "../re-frame2-dataflow"}}}
 ```
-
-## Continue the lessons
-
-1. [Change and save facts](docs/values.md), including a failed transaction.
-2. [Build a query in stages](docs/queries.md) and inspect exactly which rows changed.
-3. [Count people and sum payroll](docs/aggregates.md) without losing equal salaries.
-4. [Follow a graph](docs/recursion.md) and see why deleting a link can leave a path intact.
-5. [Try a vectorised integer scan](docs/simd.md) and check the answer with both settings.
-
-## Where to go next
-
-| Goal | Guide |
-| --- | --- |
-| Define a schema, transact, pull or save a snapshot | [Database values](docs/values.md) |
-| Write a query or compose materialised views | [Queries and dataflow](docs/queries.md) |
-| Search names, tags and paths | [Text predicates](docs/queries.md#search-text) and [string storage](docs/storage.md#two-kinds-of-string-column) |
-| Count people correctly or maintain payroll | [Aggregates](docs/aggregates.md) |
-| Maintain a graph through insertions and deletions | [Reachability](docs/recursion.md) |
-| Integrate with a real re-frame2 frame | [Events, subscriptions and undo](docs/re-frame2.md) |
-| Port a DataScript application | [API overlap, differences and tests](docs/datascript.md) |
-| Understand memory use and sharing | [Storage](docs/storage.md) and [optional SIMD](docs/simd.md) |
-| Review correctness and performance | [Design contract](docs/design.md) and [measurements](docs/measurements.md) |
-| Load a batch or assess browser cost | [Initial loads](docs/values.md#load-an-initial-batch) and [bundle sizes](docs/measurements.md#browser-bundle-size) |
 
 ## Scope
 
