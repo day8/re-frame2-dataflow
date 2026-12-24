@@ -299,11 +299,31 @@ change when the block is rewritten.
 
 ## Reading
 
+Index names describe the order of their keys. EAV starts with the
+entity, AEV with the attribute and VAE with the value. The directory
+queries work without a complete index of all nine facts in each order.
+
+* **What does Bob earn?** The attribute `:salary` selects the EV table.
+  Search its sorted ID vector for `102` and read `95000` at the matching
+  position in the value vector.
+* **Who earns at least $100,000?** Scan the same value vector and collect
+  the IDs at matching positions. The salaries can stay in entity order.
+* **Which facts describe Bob?** The entity directory lists his attributes.
+  `d/pull` uses those keys to visit the relevant EV tables.
+
+The trade-off is that finding an exact value can require scanning an
+entire column. For frequent equality lookups, you can index just that
+attribute. A query can also [build and share a lookup for a join](re-frame2.md#different-parameters-can-still-share-an-index).
+
+### Lookup by entity ID
+
 A lookup finds the last block whose first ID is less than or equal to the
 requested ID. A binary search locates the start of its run inside E. A read
 for one entity visits at most one block. For `b` blocks, `n` rows in the
 selected block and `r` results, the search and traversal cost is
 `O(log b + log n + r)`, excluding the result set's hashing cost.
+
+### Lookup by value
 
 With `:index? true`, a persistent map holds each distinct value's set of
 entity IDs. References and unique attributes enable this index automatically.

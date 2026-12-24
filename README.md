@@ -66,6 +66,9 @@ in both results, so we look up just one name, Maya.
 
 ### What this makes possible
 
+* **Selective indexing.** The same EV table supports lookups by ID and
+  vectorised scans by value. This avoids the need to index every fact
+  in [multiple orders such as EAV, AEV and VAE](docs/storage.md#reading).
 * **SIMD.** The default scan uses JavaScript. On longer salary vectors,
   [optional WebAssembly SIMD](docs/simd.md) can compare four 32-bit
   integers in one instruction.
