@@ -58,10 +58,13 @@ would let it read them in sequence?
 
 ## 3. A pair of columns for each attribute
 
-**Each attribute is the key to a two-column table.** For example,
+**An EV per A.** Each attribute is the key to a two-column table. For example,
 `:salary` selects the table containing all salary facts. The attribute
 (A) is implicit in the choice of table, so each entry needs only an
 entity ID (E) and a value (V). That's why we call it an **EV table**.
+
+This layout is a form of **vertical partitioning**. Abadi and colleagues
+describe the same idea for RDF triples in [section 3.1 of their 2007 paper](https://www.cs.umd.edu/~abadi/abadirdf.pdf#page=4).
 
 The database orders each table by entity ID and divides it into blocks.
 Each block contains two parallel vectors. One holds entity IDs and the
@@ -299,9 +302,13 @@ change when the block is rewritten.
 
 ## Reading
 
-Index names describe the order of their keys. EAV starts with the
-entity, AEV with the attribute and VAE with the value. The directory
-queries work without a complete index of all nine facts in each order.
+A [covering index](https://www.sqlite.org/optoverview.html#covering_indexes)
+contains all the data a query needs. The letters describe the sort order.
+EAV starts with the entity. AEV and AVE start with the attribute, then
+sort by entity or value respectively. VAE starts with the value.
+
+The directory queries can use the same EV tables without keeping a
+complete copy of the facts in each order.
 
 * **What does Bob earn?** The attribute `:salary` selects the EV table.
   Search its sorted ID vector for `102` and read `95000` at the matching

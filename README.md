@@ -11,10 +11,9 @@ incrementally maintained Datalog views.
 
 ## What's interesting?
 
-* **Novel columnar storage.** The database groups EAV facts by attribute
-  and stores integer IDs and typed values in [parallel vectors](#how-it-works).
-  This layout enables vectorised processing, with optional
-  [WebAssembly SIMD](docs/simd.md) for integer scans.
+* **A different approach to EAV.** The database stores [one EV table per
+  attribute](#how-it-works). This columnar layout enables vectorised
+  scans, with optional [WebAssembly SIMD](docs/simd.md) for integer filters.
 * **Fast queries.** How many employees are on each team? With 16,384
   employees across 16 teams, our [Chromium benchmark](docs/measurements.md#counting-by-value)
   returns all 16 headcounts in a median of **0.5 ms**.
@@ -34,47 +33,54 @@ Imagine you're building an employee directory. One panel in your UI lists
 the IDs and names of **engineers earning at least $100,000**. The list
 needs to stay current when someone changes departments or gets a raise.
 
-The diagram shows the **same nine facts in three ways**. Follow Bob,
-employee 102, in green.
+Take Bob, an engineer earning $95,000. In a conventional table, his
+details occupy one row. In the logical EAV model, that row describes
+three facts.
+
+```edn
+[102 :name   "Bob"]
+[102 :dept   :engineering]
+[102 :salary 95000]
+```
+
+The value column mixes strings, keywords and numbers. How can we scan
+salaries as packed integers? The implementation rests on three ideas.
+
+1. **An EV per A.** Each attribute (A) is the key to its own two-column
+   table. Once we select `:salary`, all we need to store for each fact
+   is an entity ID (E) and a value (V).
+2. **Two parallel vectors.** Within each block, one vector holds integer
+   IDs and the other holds the corresponding values. Salaries go straight
+   into a JavaScript `Int32Array`. Repeated strings use compact dictionary
+   codes.
+3. **Vectorised processing.** A query can apply the salary test to a whole
+   block without reconstructing employee records. The default scan uses
+   JavaScript. On longer vectors, [optional WebAssembly SIMD](docs/simd.md)
+   can compare four 32-bit integers at once.
+
+Add Maya and Nora to the directory and we have **three employees, nine
+facts and three EV tables**. Follow Bob, employee 102, in green.
 
 ![One directory row per employee becomes three logical facts per employee. Each attribute selects a pair of arrays for IDs and values. Bob's ID 102 pairs with "Bob", department code 0 and salary 95000.](docs/columnar-eav.svg)
 
-1. **Row layout.** A conventional employee table keeps Bob's name,
-   department and salary together in one row, keyed by ID `102`.
-2. **Logical view.** Each fact is an entity–attribute–value triple.
-   Bob's row gives us `[102 :name "Bob"]`, `[102 :dept :engineering]`
-   and `[102 :salary 95000]`. Look down the V column. It mixes strings,
-   keywords and numbers. How can we scan salaries as packed integers?
-3. **Physical storage.** Each attribute is the key to a two-column table.
-   Within each block, two parallel vectors hold the entity IDs (E) and
-   their corresponding values (V). We call this an **EV table** because
-   the choice of table already tells us the attribute (A).
+Bob's ID, `102`, is second in the salary table's ID vector. His salary,
+`95000`, is second in its value vector. In the department table, his
+value is `0`, the code for `:engineering` in this block.
 
-For example, `:salary` selects the salary table. Bob's ID, `102`, is second
-in the ID vector, so his salary, `95000`, is second in the value vector.
-
-Each attribute gets the representation that suits its values. The salary
-column holds integers. The department column holds small codes, with `0`
-standing for `:engineering` here. Names in this block are all distinct,
-so the database stores them directly.
-
-**This layout enables vectorised processing.** The query applies
-the same test, `>= 100000`, across the salary vector
-`[120000 95000 105000]`. The first and third values pass, so it takes the
-first and third IDs, `101` and `103`, from the parallel ID vector.
-
-The Engineering filter gives us IDs `101` and `102`. Only `101` appears
-in both results, so we look up just one name, Maya.
+The same vectors also answer a question about the whole directory.
+Applying `>= 100000` to `[120000 95000 105000]` selects the first and
+third positions, giving us IDs `101` and `103`. The Engineering filter
+gives us `101` and `102`. Only `101` appears in both results, so we
+look up just one name, Maya.
 [Follow the query through storage](docs/storage.md#how-the-query-reads-the-columns).
 
 ### What this makes possible
 
 * **Selective indexing.** The same EV table supports lookups by ID and
-  vectorised scans by value. This avoids the need to index every fact
-  in [multiple orders such as EAV, AEV and VAE](docs/storage.md#reading).
-* **SIMD.** The default scan uses JavaScript. On longer salary vectors,
-  [optional WebAssembly SIMD](docs/simd.md) can compare four 32-bit
-  integers in one instruction.
+  scans by value. This avoids maintaining [multiple covering indexes](docs/storage.md#reading)
+  over the same facts in different orders (EAV, AEV, AVE, VAE).
+  You can add a reverse index to an individual attribute for frequent
+  exact lookups.
 * **Compact strings.** Each block stores repeated spellings once and uses
   1-, 2- or 4-byte codes. A prefix filter can test each distinct label
   once per block. When all strings differ, their positions supply the
