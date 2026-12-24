@@ -45,3 +45,7 @@ jobs:
       - run: npm run test:integration
         env:
           REFRAME2_SRC: upstream/implementation/core/src
+      # Verify all three advanced builds in Chromium. Sizes are informational.
+      - run: npm run size
+        env:
+          REFRAME2_SRC: upstream/implementation/core/src

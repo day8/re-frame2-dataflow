@@ -206,6 +206,112 @@ transactions publish intermediate states, which can be important to the
 application. The end-state equality check applies to this particular
 fixture. It cannot justify combining arbitrary transactions.
 
+## Browser bundle size
+
+How much JavaScript would a re-frame2 application add for one query?
+The [size fixture](../integration/src/size) builds the same small app three
+times under advanced optimisation. Each version creates a frame, takes
+input from the DOM, dispatches edits and displays the same qualifying
+employees. Only storage and query evaluation differ. The reference version
+uses ClojureScript maps. The second uses `d/db-with` and `d/q`. The third
+uses `d/db-with` with `live/adapter` and `live/query`.
+
+These are bytes of JavaScript in the release module, excluding source maps
+and HTML. Measured on Windows with Node 26.13.0 on 25 December 2026.
+
+| Build or difference | Raw | gzip 9 | Brotli 11 |
+| --- | ---: | ---: | ---: |
+| Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
+| App with database and fresh query | 480,879 | 137,347 | 113,721 |
+| App with database and live query | 484,018 | 138,544 | 114,675 |
+| Fresh query less plain app | 56,875 | 17,517 | 14,264 |
+| Live query less plain app | 60,014 | 18,714 | 15,218 |
+| Live query less fresh query | 3,139 | 1,197 | 954 |
+
+The differences include code removed by the compiler as well as code it
+adds. They apply to this app and these entry points. An app that already
+uses different parts of ClojureScript or adds other database features will
+have a different result. For comparison, the standalone playground including
+the runtime and demo UI ships 234,815 bytes of JavaScript, 56,434 bytes
+with gzip 9 and 47,447 bytes with Brotli 11. The offline HTML totals
+255,582 bytes before compression.
+
+Follow the [integration setup](re-frame2.md#try-it), then run
+`npx playwright install chromium` and `npm run size`. The
+[check](../scripts/size.mjs) verifies the initial render and four edits
+in each build offline in Chromium before printing the sizes.
+
+## Initial loads, string scans and maintained edits
+
+On 25 December 2026 I compared the [subscription build](https://github.com/day8/re-frame2-dataflow/tree/9da6a90)
+with the column loader and scan changes in this revision. Both used the
+same [browser fixture](../bench/perf.cljs), compiled with advanced
+optimisations. Chromium 147.0.7727.15 on Windows ran five pairs of fresh
+pages, alternating which version ran first. Each number is the median of
+five page medians in milliseconds. A page discards four warmups and takes
+15 samples per operation. These are local synthetic measurements.
+
+| Work | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| Load 12,288 `:db/add` operations | 79.6 | 13.2 |
+| Load the same facts as 4,096 entity maps | 78.2 | 13.9 |
+| Look up one of 16 team labels | 0.813 | 0.719 |
+| Prefix on repeated team labels | 1.375 | 0.700 |
+| Prefix on distinct profile paths | 1.506 | 1.181 |
+| Exact path lookup | 0.112 | 0.094 |
+| Missing path | 0.087 | 0.069 |
+| Missing substring in team labels | 0.088 | 0.081 |
+| Count members of one team | 0.325 | 0.225 |
+| Group people by team | 0.3 | 0.4 |
+| Build the grouped view | 0.3 | 0.3 |
+| Build the team and salary view | 12.5 | 11.7 |
+| 128 separate team edits with that view | 3.8 | 3.4 |
+| 128 separate salary edits with that view | 3.6 | 3.2 |
+| 128 separate path edits unrelated to the view | 3.1 | 2.6 |
+| 128 team edits in one transaction | 2.8 | 3.0 |
+| 128 salary edits in one transaction | 1.6 | 1.6 |
+| 128 path edits in one transaction | 2.5 | 2.1 |
+
+**Loading.** Each sample starts with an empty database and a prebuilt vector.
+The time includes validation, staging and packing the columns. It excludes
+parsing, creating the input and setting up the schema. There are no existing
+readers, views or reverse indexes in the load fixture. These figures do not
+predict the cost of an append to a populated table. The
+[load tests](../test/re_frame2/dataflow/load_test.cljs) compare against the
+ordinary transaction editor, including out-of-order IDs, repeated values,
+multiple cardinalities, indexes, uniqueness and mixed edits.
+
+**Reads and edits.** The other rows use 16,384 people. String queries time
+16 calls per sample, the single-team count four and other rows one.
+The prefix on repeated labels matches a single dictionary code in each
+block. The scan writes matching IDs directly. Exact lookups and missing
+strings take only a small fraction of a millisecond here. The fresh grouped
+query took one 0.1 ms timer step longer and building the grouped view was
+unchanged. The single batch of 128 team edits was 0.2 ms slower in this
+comparison. Small differences varied across runs. There is no evidence here
+for a general improvement to grouping or batched edits.
+
+Edits include publishing the database and maintaining the view. Correctness
+checks and fresh queries run outside the timer. No screen renders during
+these measurements. The timings include base write improvements, so they
+cannot isolate savings from skipping idle join stages. The
+[maintenance checks](../test/re_frame2/dataflow/flow_perf_test.cljs)
+separately verify plan reuse and the propagation of a change to a later input.
+
+To repeat the comparison, use the same `bench/perf.cljs` in both builds.
+One way in a POSIX shell from this revision is to put the older source in
+an unused directory under the ignored `out` directory.
+
+```sh
+npm ci
+npx playwright install chromium
+mkdir -p out/ref
+git archive 9da6a90 src | tar -x -C out/ref
+printf '%s\n' '{:source-paths ["src" "../../bench"] :builds {:perf {:target :browser :output-dir "../baseline" :asset-path "./" :modules {:main {:init-fn perf/init}}}}}' > out/ref/shadow-cljs.edn
+(cd out/ref && node ../../node_modules/shadow-cljs/cli/runner.js release perf)
+npm run bench:browser -- out/baseline/main.js
+```
+
 ## When to materialise
 
 Use a fresh query for occasional reads, especially when arguments vary.

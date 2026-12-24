@@ -69,6 +69,10 @@ add each element. `[:db/retract e a v]` removes one matching fact and
 `[:db/retract e a]` clears the attribute. To replace a collection, clear it
 and add its new values in the same transaction.
 
+`d/datoms` returns pairs in ascending entity ID order. A many-valued
+attribute has set semantics. The order of values within the same ID is
+unspecified. Sort those values explicitly for display if order matters.
+
 `[:db/retractEntity e]` removes the entity's supplied facts and incoming
 reference facts. It sees edits earlier in the same transaction. Later
 edits can recreate the entity. Removing the last fact makes `pull` return
@@ -77,6 +81,32 @@ edits can recreate the entity. Removing the last fact makes `pull` return
 Edits have an order. Uniqueness is checked on the final table, allowing two
 entities to swap account names. Mutating a derived attribute raises an error.
 Failed edits leave the original database usable.
+
+### Load an initial batch
+
+When you already have the facts, pass the whole batch to `d/db-with` before
+creating views. A vector of maps, `:db/add` operations or both can load an
+empty, unobserved database directly by column.
+
+```clojure
+(def imported
+  (d/db-with db [[:db/add 1 :name "Kai"]
+                 [:db/add 1 :active true]
+                 {:db/id 2 :name "Liv" :reports-to 1}]))
+```
+
+The loader validates every supplied value. A later addition replaces an
+earlier value on a single-valued attribute. Many-valued facts accumulate
+with set semantics. The final column must satisfy its uniqueness constraint.
+The caller's input order need not follow entity IDs.
+
+An existing view or active live reader needs the change stream. For those
+databases, nonempty databases, mixed edits containing retractions and
+transactions supplied as sequences other than vectors, the ordinary editor
+applies. Use `d/with` whenever you need a transaction report. A large input
+vector and the staging maps both occupy memory during loading. Batching
+the input into smaller transactions can limit peak memory at the cost of
+more work and additional observable states.
 
 ## Inspect a transaction
 

@@ -179,6 +179,14 @@ IDs. When no spelling matches, it can skip the codes completely. An exact
 lookup searches for one spelling in the dictionary, then compares codes.
 An ID-only query can leave the actual names there.
 
+An ID-only text scan reuses a scratch mask across blocks. A block with no
+matching labels can skip the codes entirely. For one matching label, the
+scanner searches the typed array for that code. For several, it tests each
+code against the mask. Matches go straight into the output ID buffer,
+discarding consecutive duplicates when several tags match on one entity.
+The [browser measurements](measurements.md#initial-loads-string-scans-and-maintained-edits)
+separate repeated labels from distinct profile paths.
+
 In a block of unique profile paths, the codes would always be
 `[0 1 2 …]`. The engine omits that array. A successful exact lookup already
 has the offset into E. A prefix search must still examine each path. The

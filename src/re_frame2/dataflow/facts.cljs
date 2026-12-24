@@ -67,7 +67,7 @@
         (and (= op :db/add) (= :ref (:type spec)))
         (update-in [:inbound v] (fnil conj #{}) [e a])))))
 
-(defn- entity-map [db pending row]
+(defn- entity-map [db pending row add]
   (let [e (:db/id row)]
     (check-id e)
     (reduce-kv
@@ -78,8 +78,8 @@
          (do
            (when-not (or (vector? value) (set? value) (list? value))
              (throw (ex-info "Many-valued map entries require a collection" {:attribute a})))
-           (reduce #(edit db %1 :db/add e a %2) acc value))
-         :else (edit db acc :db/add e a value)))
+           (reduce #(add %1 e a %2) acc value))
+         :else (add acc e a value)))
      pending row)))
 
 (defn- retract-entity [db pending e]
@@ -99,7 +99,7 @@
 
 (defn- apply-op [db pending form]
   (cond
-    (map? form) (entity-map db pending form)
+    (map? form) (entity-map db pending form #(edit db %1 :db/add %2 %3 %4))
     (vector? form)
     (let [[op e a v] form]
       (cond
@@ -110,6 +110,55 @@
         :else (throw (ex-info "Invalid transaction operation" {:op form}))))
     :else (throw (ex-info "Expected a vector operation or entity map" {:op form}))))
 
+(defn- check-unique [spec a t v]
+  (when (and (:unique? spec) (> (count (storage/seek-value t v)) 1))
+    (throw (ex-info "Unique value already in use" {:attribute a :value v}))))
+
+(defn- addition? [form]
+  (or (map? form)
+      (and (vector? form) (= 4 (count form)) (= :db/add (nth form 0)))))
+
+(defn- load-column [db a cells]
+  (let [spec (get-in db [:schema a])
+        rows (array)]
+    (.forEach cells (if (:many? spec)
+                      (fn [vs e] (doseq [v vs] (.push rows [e v])))
+                      (fn [v e] (.push rows [e v]))))
+    (let [t (storage/load-table (table db a) rows)]
+      (when (:unique? spec)
+        (dotimes [i (alength rows)] (check-unique spec a t (second (aget rows i)))))
+      (assoc-in db [:tables a] t))))
+
+(defn- stage-additions
+  "Allocate only for attributes that occur in this batch. All scratch maps
+   are private to this call."
+  [db tx]
+  (let [columns (volatile! {})
+        add (fn [directory e a v]
+              (let [spec (check-base db a)
+                    cells (or (get @columns a)
+                              (get (vswap! columns assoc a (js/Map.)) a))]
+                (check-value spec a v)
+                ;; Numeric IDs have JS map equality. Values, including :any,
+                ;; use ClojureScript equality for cardinality-many membership.
+                (.set cells e (if (:many? spec) (conj (or (.get cells e) #{}) v) v))
+                (assoc! directory e (conj (get directory e #{}) a))))
+        directory (reduce (fn [dir form]
+                            (if (map? form)
+                              (entity-map db dir form add)
+                              (let [[_ e a v] form] (check-id e) (add dir e a v))))
+                          (transient {}) tx)]
+    (if (zero? (count directory))
+      db
+      (reduce-kv load-column (assoc db :directory (persistent! directory)) @columns))))
+
+(defn load-initial
+  "An empty database without readers needs neither a change report nor old
+   facts. Check for retractions before staging any columns. Return nil for a
+   mixed transaction so the ordered editor handles it once."
+  [db tx]
+  (when (every? addition? tx) (stage-additions db tx)))
+
 (defn transaction [db tx]
   (when-not (sequential? tx)
     (throw (ex-info "Expected a sequence of operations" {})))
@@ -118,11 +167,19 @@
      (fn [d e fields]
        (reduce-kv
         (fn [d a after]
-          (let [before (storage/lookup (table db a) e)]
-            (if (= before after)
-              d
-              (let [changes (reduce #(assoc %1 [e %2] -1) (get d a {}) (set/difference before after))]
-                (assoc d a (reduce #(assoc %1 [e %2] 1) changes (set/difference after before)))))))
+          (if (get-in db [:schema a :many?])
+            (let [before (storage/lookup (table db a) e)]
+              (if (= before after)
+                d
+                (let [changes (reduce #(assoc %1 [e %2] -1) (get d a {}) (set/difference before after))]
+                  (assoc d a (reduce #(assoc %1 [e %2] 1) changes (set/difference after before))))))
+            (let [before (storage/lookup-one (table db a) e)
+                  v (first after)]
+              (if (= before v)
+                d
+                (assoc d a (cond-> (get d a {})
+                             (some? before) (assoc [e before] -1)
+                             (some? v) (assoc [e v] 1)))))))
         d fields))
      {} cells)))
 
@@ -140,8 +197,7 @@
           derived-one? (and (not (:many? spec)) (contains? (:derived db) a))
           touched (reduce-kv
                    (fn [m [e v] w]
-                     (when (and (pos? w) (:unique? spec) (> (count (storage/seek-value t v)) 1))
-                       (throw (ex-info "Unique value already in use" {:attribute a :value v})))
+                     (when (and (:unique? spec) (pos? w)) (check-unique spec a t v))
                      (assoc m e (or (pos? w) (get m e false))))
                    {} changes)
           directory
@@ -169,7 +225,8 @@
       (reduce
        (fn [m a]
          (if (contains? present a)
-           (let [vs (storage/lookup (table db a) e)]
-             (assoc m a (if (get-in db [:schema a :many?]) vs (first vs))))
+             (assoc m a (if (get-in db [:schema a :many?])
+                          (storage/lookup (table db a) e)
+                          (storage/lookup-one (table db a) e)))
            m))
        {:db/id e} requested))))

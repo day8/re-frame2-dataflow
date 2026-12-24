@@ -147,6 +147,12 @@ Only plans whose input relations changed are advanced. The public transaction
 report exposes consolidated changes after all steps succeed. Branches have
 their own immutable operator state.
 
+A stage with no changes on either side keeps its indexes. A downstream
+stage still checks its own input. If Bob's pay rise cancels at the salary
+filter but his name also changes in that batch, the final name lookup must
+still publish the new name. If the entire edit cancels without changing a
+join index or the projection, the same plan object can be reused.
+
 A fresh query uses a separate batch evaluator. An initial sequence of
 independent tests on the same entity can become ordered ID scans when their
 values no longer need to be bound. The evaluator intersects the ID vectors

@@ -106,10 +106,14 @@
             (group-by #(binding/retain % keys) rows)))
     (into #{} (map #(mapv % terms)) bindings)))
 
-(defn- add-weight [counts row weight]
-  (let [n (+ weight (get counts row 0))]
+(defn- checked-add [previous weight]
+  (let [n (+ previous weight)]
     (when-not (js/Number.isSafeInteger n)
       (throw (ex-info "Inexact support count" {:weight n})))
+    n))
+
+(defn- add-weight [counts row weight]
+  (let [n (checked-add (get counts row 0) weight)]
     (if (zero? n) (dissoc counts row) (assoc counts row n))))
 
 (defn- memberships
@@ -122,13 +126,12 @@
                    {} changes)]
     (reduce-kv
      (fn [[counts delta] row w]
-       (let [updated (add-weight counts row w)]
-         (when (neg? (get updated row 0))
-           (throw (ex-info "Cannot retract an absent result" {:row row})))
-         [updated (cond
-                    (not (contains? counts row)) (assoc delta row 1)
-                    (not (contains? updated row)) (assoc delta row -1)
-                    :else delta)]))
+       (let [before (get counts row 0)
+             after (checked-add before w)]
+         (cond
+           (neg? after) (throw (ex-info "Cannot retract an absent result" {:row row}))
+           (zero? after) [(dissoc counts row) (assoc delta row -1)]
+           :else [(assoc counts row after) (if (zero? before) (assoc delta row 1) delta)])))
      [support {}] projected)))
 
 (defn- edit-group [sums indexes group row w]
@@ -186,13 +189,17 @@
   "Apply a signed binding batch and return [new-projection tuple-delta].
    Keep the previous result object whenever the visible answer is unchanged."
   [state changes]
-  (if (empty? changes)
+  (if (zero? (count changes))
     [state {}]
     (let [[support delta] (memberships state changes)
-          [groups output] (if (:basis state)
-                            (aggregate state delta)
-                            [(:groups state) delta])
-          result (reduce-kv (fn [rows row w]
-                              (if (pos? w) (conj rows row) (disj rows row)))
-                            (:result state) output)]
-      [(assoc state :support support :groups groups :result result) output])))
+          state (if (identical? support (:support state)) state (assoc state :support support))]
+      (if (zero? (count delta))
+        [state {}]
+        (let [[state output] (if (:basis state)
+                               (let [[groups out] (aggregate state delta)]
+                                 [(assoc state :groups groups) out])
+                               [state delta])
+              result (reduce-kv (fn [rows row w]
+                                  (if (pos? w) (conj rows row) (disj rows row)))
+                                (:result state) output)]
+          [(assoc state :result result) output])))))

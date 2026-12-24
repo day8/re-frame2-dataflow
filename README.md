@@ -106,6 +106,7 @@ and the work it adds to writes.
 | Port a DataScript application | [API overlap, differences and tests](docs/datascript.md) |
 | Understand memory use and sharing | [Storage](docs/storage.md) and [optional SIMD](docs/simd.md) |
 | Review correctness and performance | [Design contract](docs/design.md) and [measurements](docs/measurements.md) |
+| Load a batch or assess browser cost | [Initial loads](docs/values.md#load-an-initial-batch) and [bundle sizes](docs/measurements.md#browser-bundle-size) |
 
 ## Scope
 
@@ -132,5 +133,5 @@ npm run bench
 npm run bench:browser
 ```
 
-The [re-frame2 integration check](docs/re-frame2.md) additionally requires a
-sibling checkout. [MIT licence](LICENSE).
+The [re-frame2 integration check](docs/re-frame2.md) and `npm run size`
+additionally require the re-frame2 core sources. [MIT licence](LICENSE).

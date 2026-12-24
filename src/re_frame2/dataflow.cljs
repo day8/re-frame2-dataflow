@@ -96,19 +96,18 @@
   (let [{:keys [deps reach source] :as plan} (get-in db [:plans k])]
     (if-not (some #(contains? updates %) deps)
       acc
-      (let [[plan delta stats]
+      (let [[next-plan delta stats]
             (if reach
               (let [[next-reach output info] (reach/advance reach (get updates source))]
                 [(assoc plan :reach next-reach) output info])
               (flow/advance before db plan updates))
-            acc (-> acc
-                    (assoc-in [:db :plans k] plan)
-                    (assoc-in [:work k] stats))]
+            acc (cond-> (assoc-in acc [:work k] stats)
+                  (not (identical? plan next-plan)) (assoc-in [:db :plans k] next-plan))]
         (if (empty? delta)
           acc
           (let [derived? (contains? (:derived db) k)
                 result (if reach (adjust (view db k) delta)
-                           (get-in plan [:projection :result]))]
+                           (get-in next-plan [:projection :result]))]
             (-> acc
                 (assoc-in [:db :views k] result)
                 (assoc-in [:updates k] delta)
@@ -137,7 +136,10 @@
 (defn db-with
   "Return a child database. The input remains a usable value."
   [db tx]
-  (:db-after (with db tx)))
+  (or (when (and (empty? (:directory db)) (empty? (:plans db))
+                 (vector? tx) (seq tx) (not (transition/observed? db)))
+        (facts/load-initial db tx))
+      (:db-after (with db tx))))
 
 (defn table-info
   "Rows, blocks and typed payload bytes. Excludes dictionaries and indexes."

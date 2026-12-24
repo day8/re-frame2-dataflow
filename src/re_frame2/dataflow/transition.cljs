@@ -7,6 +7,8 @@
 ;; The values contain only net changes, never subscribers, plans or parents.
 (defonce ^:private observed (js/WeakMap.))
 
+(defn observed? [db] (.has observed db))
+
 (defn observe! [db]
   (if-let [entry (.get observed db)]
     (vswap! (:readers entry) inc)

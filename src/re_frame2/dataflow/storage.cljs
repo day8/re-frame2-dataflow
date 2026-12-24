@@ -186,6 +186,15 @@
           result)))
     #{}))
 
+(defn lookup-one
+  "On a single-valued attribute absence is nil. False is a stored value."
+  [{:keys [blocks]} e]
+  (when-let [[_ token] (floor-entry blocks e)]
+    (let [^Block b (block token)
+          es (.-es b)
+          i (lower-bound es e)]
+      (when (and (< i (alength es)) (= e (aget es i))) (value-at b i)))))
+
 (defn string-block
   "Inspect the block containing this entity. Copy into persistent values so
    code and dictionary arrays cannot escape. Direct strings have no codes."
@@ -274,65 +283,97 @@
         (= (aget dict i) x) i
         :else (recur (inc i))))))
 
-(defn- equal-offsets [vs code]
-  ;; Native typed-array search skips an entire run of nonmatches in one call.
-  (let [out (js/Uint32Array. (alength vs))]
-    (loop [i (.indexOf vs code) j 0]
-      (if (= -1 i)
-        (.subarray out 0 j)
-        (do (aset out j i) (recur (.indexOf vs code (inc i)) (inc j)))))))
+(defn- emit! [out j es i]
+  ;; No E vector means the caller needs row offsets. For membership, emit a
+  ;; run's E only once, even when several values satisfy the predicate.
+  (let [x (if es (aget es i) i)]
+    (if (and es (pos? j) (= x (aget out (dec j))))
+      j
+      (do (aset out j x) (inc j)))))
 
-(defn- matching-offsets [^Block b op k pred typed-int?]
+(defn- emit-code! [out j es vs code]
+  (cond
+    (neg? code) j
+    (nil? vs) (emit! out j es code)
+    :else (loop [i (.indexOf vs code) j j]
+            (if (= -1 i) j
+                (recur (.indexOf vs code (inc i)) (emit! out j es i))))))
+
+(defn- text-codes! [mask dict pred k]
+  ;; -1 = no matches, -2 = several, nonnegative = the sole matching code.
+  ;; Every used slot is overwritten, even when the last block was larger.
+  (loop [i 0 match -1]
+    (if (= i (alength dict))
+      match
+      (let [hit? (pred (aget dict i) k)]
+        (aset mask i (if hit? 1 0))
+        (recur (inc i) (if hit? (if (= -1 match) i -2) match))))))
+
+(defn- emit-dict! [out used es ^Block b op pred k scratch]
   (let [dict (.-dictionary b)
         vs (.-vs b)
         n (length b)]
     (cond
-      typed-int? (simd/select-i32 vs op k)
+      (= op '=) (emit-code! out used es vs (code-for dict k))
 
-      (and dict (#{'= 'not=} op))
+      (= op 'not=)
       (let [code (code-for dict k)]
-        (cond
-          (and (= op '=) (= code -1)) (js/Uint32Array. 0)
-          (and (= op '=) (nil? vs)) (js/Uint32Array. #js [code])
-          (= op '=) (equal-offsets vs code)
-          vs (offsets-where n #(not= (aget vs %) code))
-          :else (offsets-where n #(not= % code))))
+        (loop [i 0 j used]
+          (if (= i n) j
+              (recur (inc i) (if (= code (if vs (aget vs i) i))
+                               j (emit! out j es i))))))
 
-      ;; Direct strings already use each code exactly once.
-      (nil? vs) (offsets-where n #(pred (aget dict %) k))
+      ;; In a distinct string block each code is already a row offset.
+      (nil? vs)
+      (loop [i 0 j used]
+        (if (= i n) j
+            (recur (inc i) (if (pred (aget dict i) k)
+                             (emit! out j es i) j))))
 
-      (and dict (cmp/text op))
-      (let [mask (js/Uint8Array. (alength dict))]
-        (dotimes [i (alength dict)]
-          (when (pred (aget dict i) k) (aset mask i 1)))
-        (if (= -1 (.indexOf mask 1))
-          (js/Uint32Array. 0)
-          (offsets-where n #(== 1 (aget mask (aget vs %))))))
+      :else
+      (let [mask (if (and scratch (<= (alength dict) (alength scratch)))
+                   scratch (js/Uint8Array. (alength dict)))
+            code (text-codes! mask dict pred k)]
+        (if (= -2 code)
+          (loop [i 0 j used]
+            (if (= i n) j
+                (recur (inc i) (if (== 1 (aget mask (aget vs i)))
+                                 (emit! out j es i) j))))
+          (emit-code! out used es vs code))))))
 
-      :else (offsets-where n #(pred (aget vs %) k)))))
+(defn- matching-offsets [^Block b op k pred typed-int?]
+  (let [vs (.-vs b)]
+    (cond
+      typed-int? (simd/select-i32 vs op k)
+      (.-dictionary b)
+      (let [out (array)]
+        (emit-dict! out 0 nil b op pred k nil)
+        out)
+      :else (offsets-where (length b) #(pred (aget vs %) k)))))
 
 (defn- select-block [b op k pred typed-int?]
   (let [offsets (matching-offsets b op k pred typed-int?)]
-    (eduction (map #(row-at b (aget offsets %))) (range (alength offsets)))))
+    (when (pos? (alength offsets))
+      (eduction (map #(row-at b (aget offsets %))) (range (alength offsets))))))
 
 (defn- scan-ids [table op k]
   (let [out (js/Uint32Array. (:rows table))
         pred (get cmp/predicates op)
         int? (and (= :int (:type table)) (number? k))
+        scratch (when (cmp/text op)
+                  (js/Uint8Array. (min (:rows table) (:block-size table))))
         append
-        (fn [used [_ token]]
+        (fn [used _ token]
           (let [^Block b (block token)
-                es (.-es b)
-                offsets (when op (matching-offsets b op k pred int?))
-                n (if op (alength offsets) (length b))]
-            (loop [i 0 j used last-id 0]
-              (if (= i n)
-                j
-                (let [id (aget es (if op (aget offsets i) i))]
-                  (if (= id last-id)
-                    (recur (inc i) j last-id)
-                    (do (aset out j id) (recur (inc i) (inc j) id))))))))]
-    (.subarray out 0 (reduce append 0 (:blocks table)))))
+                es (.-es b)]
+            (if (and op (.-dictionary b))
+              (emit-dict! out used es b op pred k scratch)
+              (let [offsets (when op (matching-offsets b op k pred int?))
+                    n (if op (alength offsets) (length b))]
+                (loop [i 0 j used]
+                  (if (= i n) j
+                      (recur (inc i) (emit! out j es (if op (aget offsets i) i)))))))))]
+    (.subarray out 0 (reduce-kv append 0 (:blocks table)))))
 
 (defn select-ids
   "Return a fresh ascending vector of matching IDs. No pair or binding objects
@@ -376,6 +417,14 @@
     (update index v (fnil conj #{}) e)
     (let [left (disj (get index v) e)]
       (if (empty? left) (dissoc index v) (assoc index v left)))))
+
+(defn load-table
+  "Pack distinct additions to an empty table from a private array of pairs."
+  [table rows]
+  (let [t (pack table rows)]
+    (if-some [index (:index t)]
+      (assoc t :index (reduce #(amend-index %1 %2 1) index rows))
+      t)))
 
 (defn- changed-copy [xs i v]
   (let [out (.slice xs)]
@@ -436,6 +485,20 @@
           (replace-value b i v)))
       (replace-batch b additions delta))))
 
+(defn- replace-pair [t delta]
+  ;; A replacement has two effective weights at the same E. Locate the
+  ;; block only once. A multi-valued run still needs the general rewrite.
+  (let [[[p w] [q x]] (seq delta)
+        e (nth p 0)]
+    (when (and (= e (nth q 0)) (= w (- x)))
+      (let [[k token] (floor-entry (:blocks t) e)
+            ^Block b (block token)
+            es (.-es b)
+            i (lower-bound es e)]
+        (when (or (= (inc i) (alength es)) (not= e (aget es (inc i))))
+          (when-let [patched (replace-value b i (nth (if (pos? w) p q) 1))]
+            (assoc-in t [:blocks k] (seal patched))))))))
+
 (defn- changes-by-block
   "Route against the original boundaries. A deletion may change a block's
    first ID, so routing against a partially updated tree would be ambiguous."
@@ -478,8 +541,9 @@
   [table delta]
   (if (empty? delta)
     table
-    (let [next-table (reduce-kv (fn [t k bucket] (rewrite t k bucket delta))
-                                table (changes-by-block (:blocks table) delta))]
+    (let [next-table (or (when (= 2 (count delta)) (replace-pair table delta))
+                         (reduce-kv (fn [t k bucket] (rewrite t k bucket delta))
+                                    table (changes-by-block (:blocks table) delta)))]
       (if-some [index (:index table)]
         (assoc next-table :index (reduce-kv amend-index index delta))
         next-table))))

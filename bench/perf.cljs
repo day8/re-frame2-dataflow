@@ -74,11 +74,33 @@
                             #(check expected (d/view % :groups)))
      :count-members (measure 4 #(d/q count-members base) #(check #{[(/ n 16)]} %))}))
 
+(defn- loading [rows]
+  ;; Reuse prebuilt transactions. The timer includes validation and publication.
+  (let [blank (d/empty-db schema)
+        adds (into [] (mapcat (fn [{:keys [db/id team path pay]}]
+                                [[:db/add id :team team] [:db/add id :path path]
+                                 [:db/add id :pay pay]])) rows)
+        expected (into #{} (keep (fn [{:keys [db/id team pay]}]
+                                   (when (and (= "team/0" team) (>= pay 100000)) [id]))) rows)
+        verify! (fn [db]
+                  (doseq [a (keys schema)]
+                    (check (count rows) (:rows (d/table-info db a))))
+                  (doseq [id [1 (quot (count rows) 2) (count rows)]]
+                    (check (employee id) (d/pull db '[*] id)))
+                  (check expected (d/q eligible db)))]
+    {:load-maps (measure 1 #(d/db-with blank rows) verify!)
+     :load-datoms (measure 1 #(d/db-with blank adds) verify!)}))
+
 (defn- run []
   (let [tx (mapv employee (range 1 (inc n)))
-        base (d/materialise (d/db-with (d/empty-db schema) tx) :eligible eligible)]
+        initial (d/db-with (d/empty-db schema) tx)
+        base (d/materialise initial :eligible eligible)
+        expected (d/q eligible initial)]
     (clj->js
-     {:rows n :edits edits :queries (merge (queries base tx) (grouping base))
+     {:rows n :edits edits :load-rows 4096
+      :queries (merge (queries base tx) (grouping base) (loading (subvec tx 0 4096))
+                      {:build-eligible (measure 1 #(d/materialise initial :result eligible)
+                                                #(check expected (d/view % :result)))})
       :team (edit-case base :team #(str "team/" (mod (inc %) 16)))
       :path (edit-case base :path #(str "renamed/" %))
       :pay (edit-case base :pay #(+ 170000 %))})))
