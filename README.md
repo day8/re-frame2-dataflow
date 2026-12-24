@@ -35,29 +35,24 @@ Imagine you're building an employee directory. One panel lists the IDs
 and names of **engineers earning at least $100,000**. It needs to stay
 current when someone changes department or gets a raise.
 
-| Employee ID | Name | Department | Salary |
-| ---: | --- | --- | ---: |
-| 101 | Maya | Engineering | $120,000 |
-| 102 | Bob | Engineering | $95,000 |
-| 103 | Nora | Sales | $105,000 |
+**Follow Bob, employee 102, in green.** The top shows the directory as
+you'd read it. Below, each attribute gets its own **EV table**. Each
+horizontal strip is one column, stored as an array of entity IDs or
+an array of values. The diagram shows department names decoded.
 
-Only Maya appears on the panel. Bob works in Engineering but earns less
-than the threshold. Nora earns enough but works in Sales.
+![Bob's row becomes three ID and value pairs. ID 102 lines up with Bob in the name table, Engineering in the department table and 95000 in the salary table.](docs/columnar-eav.svg)
 
-How does the database store this directory? Take one fact, Bob's salary.
-In `[102 :salary 95000]`, `102` identifies the entity, `:salary` names the
-attribute and `95000` is its value. Each attribute gets its own **EV table**
-with two columns, one for entity IDs and one for values.
+Read the bottom pair of arrays together. In the fact `[102 :salary 95000]`,
+`:salary` selects the table. The second ID is `102` and the second value
+is `95000`. That's Bob's salary.
 
-```text
-:salary       ┌────────┬───────┬────────┐
-Entity ID     │    101 │   102 │    103 │
-Salary        │ 120000 │ 95000 │ 105000 │
-              └────────┴───────┴────────┘
-```
+**Positions line up within a table. IDs connect tables.** If Bob's salary
+were missing, the salary IDs would be `[101 103]`. Nora would be second
+in the salary table and third in the name table. Her ID, `103`, still
+connects the two.
 
-Bob's ID and salary line up in the middle. The query uses his ID to
-connect his salary to his department and name in the other tables.
+With the data shown, only Maya qualifies. Bob is an engineer earning
+$95,000. Nora earns $105,000 but works in Sales.
 
 * **Column scans and SIMD.** In this block, a `Uint32Array` holds the IDs
   and an `Int32Array` holds the salaries. A salary filter can skip every

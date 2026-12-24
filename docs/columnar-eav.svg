@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="720" height="632" viewBox="0 0 720 632" role="img" aria-labelledby="title description">
+  <title id="title">One employee directory, three pairs of columns</title>
+  <desc id="description">In the directory, row 102 contains Bob, Engineering and 95000.
+    In columnar storage each attribute has an array of IDs and an array of values.
+    The highlighted pairs connect 102 to Bob, 102 to Engineering and 102 to 95000.
+    Department labels are shown decoded.</desc>
+  <style>
+    text { fill: #112044; font: 22px "Segoe UI", Arial, sans-serif; }
+    .heading { font-size: 28px; font-weight: 700; }
+    .label { font-weight: 600; font-size: 21px; }
+    .key { font: bold 21px Consolas, "Liberation Mono", monospace; fill: #184ad0; }
+    .grid { stroke: #9aa9c0; stroke-width: 1.3; fill: none; }
+    .frame { stroke: #536886; stroke-width: 1.6; fill: none; }
+    .match { fill: #d7f99e; }
+    .head { fill: #eff4fd; }
+  </style>
+  <defs>
+    <!-- One block per attribute. Each horizontal strip is one array. -->
+    <g id="pair" text-anchor="middle">
+      <rect class="head" x="132" width="84" height="82"/>
+      <rect class="match" x="376" width="160" height="82"/>
+      <path class="grid" d="M132 41H696 M216 0V82 M376 0V82 M536 0V82"/>
+      <rect class="frame" x="132" width="564" height="82"/>
+      <text class="label" x="174" y="28">ID</text>
+      <text class="label" x="174" y="69">Value</text>
+      <text x="296" y="28">101</text>
+      <text x="456" y="28">102</text>
+      <text x="616" y="28">103</text>
+    </g>
+  </defs>
+
+  <rect width="720" height="632" rx="12" fill="#fff"/>
+  <text class="heading" x="24" y="42">Employee directory</text>
+  <rect class="head" x="24" y="60" width="672" height="38"/>
+  <rect class="match" x="24" y="138" width="672" height="40"/>
+  <path class="grid" d="M24 98H696 M24 138H696 M24 178H696 M128 60V218 M292 60V218 M526 60V218"/>
+  <rect class="frame" x="24" y="60" width="672" height="158"/>
+  <g text-anchor="middle">
+    <text class="label" x="76" y="86">ID</text>
+    <text class="label" x="210" y="86">Name</text>
+    <text class="label" x="409" y="86">Department</text>
+    <text class="label" x="611" y="86">Salary</text>
+    <g transform="translate(0 126)">
+      <text x="76">101</text><text x="210">Maya</text>
+      <text x="409">Engineering</text><text x="611">120000</text>
+    </g>
+    <g transform="translate(0 166)">
+      <text x="76">102</text><text x="210">Bob</text>
+      <text x="409">Engineering</text><text x="611">95000</text>
+    </g>
+    <g transform="translate(0 206)">
+      <text x="76">103</text><text x="210">Nora</text>
+      <text x="409">Sales</text><text x="611">105000</text>
+    </g>
+  </g>
+
+  <path d="M360 233V258 M349 247L360 258L371 247" fill="none" stroke="#184ad0"
+        stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="heading" x="24" y="296">One pair of arrays per attribute</text>
+  <g transform="translate(0 316)">
+    <text class="key" x="24" y="48">:name</text>
+    <use xlink:href="#pair"/>
+    <g text-anchor="middle">
+      <text x="296" y="69">Maya</text>
+      <text x="456" y="69">Bob</text>
+      <text x="616" y="69">Nora</text>
+    </g>
+  </g>
+  <g transform="translate(0 421)">
+    <text class="key" x="24" y="48">:dept</text>
+    <use xlink:href="#pair"/>
+    <g text-anchor="middle">
+      <text x="296" y="69">Engineering</text>
+      <text x="456" y="69">Engineering</text>
+      <text x="616" y="69">Sales</text>
+    </g>
+  </g>
+  <g transform="translate(0 526)">
+    <text class="key" x="24" y="48">:salary</text>
+    <use xlink:href="#pair"/>
+    <g text-anchor="middle">
+      <text x="296" y="69">120000</text>
+      <text x="456" y="69">95000</text>
+      <text x="616" y="69">105000</text>
+    </g>
+  </g>
+</svg>
