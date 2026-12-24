@@ -1,7 +1,7 @@
 (ns re-frame2.dataflow.closure-test
   (:require [cljs.test :refer-macros [deftest is testing]]
             [clojure.set :as set]
-            [re-frame2.dataflow.closure :as c]))
+            [re-frame2.dataflow.reachability :as c]))
 
 ;; Independent oracle. Breadth-first walk by filtering the raw edge set,
 ;; without consulting either index or reusing any results across edits.

@@ -1,4 +1,4 @@
-(ns re-frame2.dataflow.closure
+(ns re-frame2.dataflow.reachability
   "Incremental positive-length transitive closure over a set of reference pairs."
   (:require [clojure.set :as set]))
 

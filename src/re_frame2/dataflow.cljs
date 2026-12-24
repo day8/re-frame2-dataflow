@@ -1,0 +1,157 @@
+(ns re-frame2.dataflow
+  "Immutable columnar EAV databases and incrementally maintained views."
+  (:refer-clojure :exclude [derive])
+  (:require [re-frame2.dataflow.reachability :as reach]
+            [re-frame2.dataflow.facts :as facts]
+            [re-frame2.dataflow.flow :as flow]
+            [re-frame2.dataflow.query :as query]
+            [re-frame2.dataflow.storage :as storage]))
+
+(defn empty-db
+  "Create a snapshot. Each keyword in schema declares one typed EV table."
+  [schema]
+  (when-not (map? schema)
+    (throw (ex-info "Schema must be a map" {})))
+  (reduce-kv facts/add-attribute
+             {:schema {} :tables {} :directory {} :plans {} :order []
+              :derived #{} :views {} :arrangements {}}
+             schema))
+
+(defn pull
+  "Return the requested attributes of an entity or nil for a missing entity.
+   Use '[*] for every attribute. Many-valued fields are sets."
+  [db attrs id]
+  (facts/pull db attrs id))
+
+(defn datoms
+  "Sequence of [entity value] pairs for an attribute in entity order."
+  [db attr]
+  (storage/entries (facts/table db attr)))
+
+(defn q
+  "Run a fresh Datalog query. Returns a set of tuples."
+  [query db & inputs]
+  (query/batch db (query/compile-query db query inputs)))
+
+(defn view
+  "Read a materialised relation. Its identity survives net-zero result changes."
+  [db k]
+  (or (get-in db [:views k])
+      (throw (ex-info "Unknown view" {:view k}))))
+
+(defn- check-name [db k]
+  (when (or (not (keyword? k)) (= k :db/id)
+            (contains? (:schema db) k) (contains? (:plans db) k))
+    (throw (ex-info "Invalid or duplicate view name" {:name k}))))
+
+(defn- install [db k spec plan tuples]
+  (let [db (if spec
+             (do
+               (when-not (= 2 (:width plan))
+                 (throw (ex-info "Derived attributes require [entity value] results" {:view k})))
+               (-> db (facts/add-attribute k spec)
+                   (update :derived conj k)
+                   (facts/publish k (zipmap tuples (repeat 1)))))
+             db)]
+    (-> db
+        (assoc-in [:plans k] plan)
+        (assoc-in [:views k] tuples)
+        (update :order conj k))))
+
+(defn- register [db k spec query inputs]
+  (check-name db k)
+  (let [plan (query/compile-query db query inputs)
+        prepared (query/arrange db (:steps plan))
+        [loaded] (flow/advance nil prepared plan {})]
+    (install prepared k spec (assoc loaded :query query :inputs (vec inputs))
+             (get-in loaded [:projection :result]))))
+
+(defn materialise
+  "Attach a named query. Previously registered views are available via
+   [(:view :view-name) ?x ...]."
+  [db k query & inputs]
+  (register db k nil query inputs))
+
+(defn derive
+  "Maintain a two-column query as a read-only attribute and a named view."
+  [db k spec query & inputs]
+  (when-not (map? spec)
+    (throw (ex-info "Derived attributes require a specification" {:attribute k})))
+  (register db k spec query inputs))
+
+(defn closure
+  "Derive all pairs reachable through one or more edges of a reference attribute."
+  [db k attr]
+  (check-name db k)
+  (when-not (= :ref (get-in db [:schema attr :type]))
+    (throw (ex-info "Closure needs a reference attribute" {:attribute attr})))
+  (let [state (reach/build (datoms db attr))]
+    (install db k {:type :ref :many? true}
+             {:source attr :deps #{attr} :width 2 :reach state}
+             (set (reach/pairs state)))))
+
+(defn- adjust [tuples delta]
+  (reduce-kv (fn [s row w] (if (pos? w) (conj s row) (disj s row))) tuples delta))
+
+(defn- step-plan [before {:keys [db updates] :as acc} k]
+  (let [{:keys [deps reach source] :as plan} (get-in db [:plans k])]
+    (if-not (some #(contains? updates %) deps)
+      acc
+      (let [[plan delta stats]
+            (if reach
+              (let [[next-reach output info] (reach/advance reach (get updates source))]
+                [(assoc plan :reach next-reach) output info])
+              (flow/advance before db plan updates))
+            acc (-> acc
+                    (assoc-in [:db :plans k] plan)
+                    (assoc-in [:work k] stats))]
+        (if (empty? delta)
+          acc
+          (let [derived? (contains? (:derived db) k)
+                result (if reach (adjust (view db k) delta)
+                           (get-in plan [:projection :result]))]
+            (-> acc
+                (assoc-in [:db :views k] result)
+                (assoc-in [:updates k] delta)
+                (assoc-in [:view-changes k] delta)
+                (cond-> derived?
+                  (assoc-in [:changes k] delta)
+                  derived? (update :db facts/publish k delta))
+                (update :db query/maintain k delta))))))))
+
+(defn with
+  "Apply one ordered transaction atomically. Return both snapshots, net
+   attribute and view differences, and counts of changes at each active stage."
+  [db tx]
+  (let [delta (facts/transaction db tx)
+        next-db (reduce-kv (fn [d a edits]
+                             (-> d (facts/publish a edits) (query/maintain a edits)))
+                           db delta)
+        report (reduce (partial step-plan db)
+                       {:db next-db :changes delta :view-changes {} :updates delta :work {}}
+                       (when (seq delta) (:order db)))]
+    {:db-before db :db-after (:db report) :changes (:changes report)
+     :view-changes (:view-changes report) :work (:work report)}))
+
+(defn db-with
+  "Return a child database. The input remains a usable value."
+  [db tx]
+  (:db-after (with db tx)))
+
+(defn table-info
+  "Rows, blocks and typed payload bytes. Excludes dictionaries and indexes."
+  [db attr]
+  (storage/table-info (facts/table db attr)))
+
+(defn explain
+  "Inspect how a view gets its inputs and how many keys its joins retain."
+  [db k]
+  (let [{:keys [deps source reach steps]} (get-in db [:plans k])]
+    (cond-> {:dependencies deps :rows (count (view db k))}
+      reach (assoc :closure source)
+      steps (assoc :steps
+                   (mapv (fn [step]
+                           (assoc (select-keys step [:source :access :kind :cols :expr
+                                                    :negative? :scan-filter])
+                                  :left-keys (count (:left step))))
+                         steps)))))

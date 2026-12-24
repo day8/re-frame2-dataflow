@@ -1,0 +1,201 @@
+(ns re-frame2.dataflow.query
+  "Compile a finite, data-only Datalog subset. Both evaluators share the
+   language and row matcher. Batch evaluation never uses incremental state."
+  (:require [clojure.string :as str]
+            [re-frame2.dataflow.project :as project]
+            [re-frame2.dataflow.storage :as storage]))
+
+(defn- fail [reason form]
+  (throw (ex-info reason {:form form})))
+
+(defn variable? [term]
+  (and (symbol? term) (str/starts-with? (name term) "?")))
+
+(defn- resolve-term [row t]
+  (if (variable? t) (get row t) t))
+
+(defn- sections [query]
+  (when-not (vector? query) (fail "Queries must be vectors" query))
+  (second
+   (reduce
+    (fn [[part parts] x]
+      (if (keyword? x)
+        (do
+          (when (or (not (#{:find :with :in :where} x)) (contains? parts x))
+            (fail "Unexpected or duplicate query section" x))
+          [x (assoc parts x [])])
+        (if part [part (update parts part conj x)] (fail "Missing query section" x))))
+    [nil {}] query)))
+
+(def ^:private predicates
+  {'= = 'not= not= '< < '<= <= '> > '>= >=})
+
+(def ^:private arithmetic {'+ + '- - '* * '/ /})
+
+(defn- expression [bound [expr output :as clause]]
+  (let [[op x y] expr
+        pred (predicates op)
+        f (or pred (arithmetic op))]
+    (when-not (and f (= 3 (count expr)) (= (if pred 1 2) (count clause))
+                   (or pred (and (variable? output) (not (contains? bound output))))
+                   (every? #(and (some? %) (not= '_ %)
+                                 (or (not (variable? %)) (contains? bound %))) [x y]))
+      (fail "Expected a binary predicate or an arithmetic expression with a fresh output" clause))
+    (let [numeric? (not (#{'= 'not=} op))]
+      {:kind :expression
+       :next-bound (if pred bound (conj bound output))
+       :expr expr
+       :run (fn [binding]
+              (let [a (resolve-term binding x)
+                    b (resolve-term binding y)]
+                (when (and numeric? (not (and (number? a) (number? b))))
+                  (fail "Expected numeric operands" expr))
+                (if pred
+                  (when (f a b) binding)
+                  (let [value (f a b)]
+                    (when-not (js/Number.isFinite value)
+                      (fail "Non-finite arithmetic result" expr))
+                    (assoc binding output value)))))})))
+
+(defn- pattern [db bound clause negative?]
+  (when-not (vector? clause) (fail "Expected a fact pattern" clause))
+  (let [[e a v] clause
+        from-view? (seq? e)
+        [source terms]
+        (if from-view?
+          (let [[marker name] e]
+            (when-not (and (= :view marker) (= 2 (count e)) (get-in db [:plans name])
+                           (= (dec (count clause)) (get-in db [:plans name :width])))
+              (fail "Unknown view or invalid tuple width" clause))
+            [name (subvec clause 1)])
+          (do
+            (when-not (and (= 3 (count clause)) (contains? (:schema db) a))
+              (fail "Expected [entity known-attribute value]" clause))
+            [a [e v]]))
+        vars (set (filter variable? terms))
+        known? (fn [t] (and (not= '_ t) (or (not (variable? t)) (contains? bound t))))
+        cols (vec (keep-indexed #(when (known? %2) %1) terms))
+        key-terms (mapv terms cols)
+        access (cond
+                 (empty? cols) :scan
+                 (= (count cols) (count terms)) :exact
+                 (not (contains? (:tables db) source)) :arranged
+                 (= cols [0]) :entity
+                 (get-in db [:schema source :index?]) :reverse
+                 (not (variable? (second terms))) :literal
+                 :else :arranged)]
+    (when (or (some nil? terms) (and negative? (not (every? bound vars))))
+      (fail "Negation requires bound variables or wildcards. Nil is not a fact." clause))
+    {:kind :pattern :source source :terms terms :cols cols
+     :negative? negative? :access access :next-bound (into bound vars)
+     :left-key (fn [binding] (mapv #(resolve-term binding %) key-terms))
+     :right-key (fn [row] (mapv row cols))}))
+
+(defn- compile-clause [db bound clause]
+  (cond
+    (and (seq? clause) (= 'not (first clause)) (= 2 (count clause)))
+    (pattern db bound (second clause) true)
+    (and (vector? clause) (seq? (first clause)) (not= :view (ffirst clause)))
+    (expression bound clause)
+    :else (pattern db bound clause false)))
+
+(defn- select-scan [db [p guard :as steps]]
+  ;; An initial numeric comparison can be evaluated directly on the V buffers.
+  ;; Keep the ordinary expression in the differential program for later edits.
+  (let [[op t c] (:expr guard)
+        [e v] (:terms p)]
+    (if (and (= :scan (:access p)) (not (:negative? p))
+             (variable? v) (= t v) (not= e v) (number? c) (predicates op)
+             (#{:double :long :int :ref} (get-in db [:schema (:source p) :type])))
+      (assoc-in steps [0 :scan-filter] [op c])
+      steps)))
+
+(defn compile-query [db query inputs]
+  (let [{:keys [find where in with]} (sections query)
+        params (vec (rest in))]
+    (when-not (and (seq where) (seq find) (or (nil? in) (= '$ (first in)))
+                   (every? variable? params) (= (count inputs) (count params) (count (set params)))
+                   (not-any? nil? inputs))
+      (fail "Expected :find, :where and matching scalar :in arguments" query))
+    (let [steps (reduce (fn [steps clause]
+                          (let [bound (or (:next-bound (peek steps)) (set params))]
+                            (conj steps (compile-clause db bound clause))))
+                        [] where)]
+      {:seed (zipmap params inputs) :width (count find)
+       :steps (select-scan db steps)
+       :deps (into #{} (keep :source) steps)
+       :projection (project/compile-find find (or with []) (:next-bound (peek steps)))})))
+
+(defn unify [terms binding row]
+  (loop [b binding i 0]
+    (if (= i (count terms))
+      b
+      (let [term (nth terms i)
+            x (nth row i)]
+        (cond
+          (= term '_) (recur b (inc i))
+          (and (variable? term) (not (contains? b term))) (recur (assoc b term x) (inc i))
+          (= x (resolve-term b term)) (recur b (inc i))
+          :else nil)))))
+
+(defn- rows [db source]
+  (if-let [t (get-in db [:tables source])]
+    (storage/entries t)
+    (get-in db [:views source])))
+
+(defn- alter-index [index k row w]
+  (if (pos? w)
+    (update index k (fnil conj #{}) row)
+    (let [remaining (disj (get index k) row)]
+      (if (seq remaining) (assoc index k remaining) (dissoc index k)))))
+
+(defn arrange
+  "Build each required lookup once. Attributes already sorted by E or
+   indexed by V use their native access path."
+  [db steps]
+  (reduce (fn [d {:keys [access source cols right-key]}]
+            (if (and (= access :arranged) (not (get-in d [:arrangements source cols])))
+              (let [index (reduce #(alter-index %1 (right-key %2) %2 1)
+                                  {} (rows d source))]
+                (assoc-in d [:arrangements source cols] index))
+              d))
+          db steps))
+
+(defn maintain [db source delta]
+  (if-let [indexes (get-in db [:arrangements source])]
+    (assoc-in db [:arrangements source]
+              (reduce-kv
+               (fn [m cols index]
+                 (assoc m cols
+                        (reduce-kv #(alter-index %1 (mapv %2 cols) %2 %3) index delta)))
+               {} indexes))
+    db))
+
+(defn candidates [db {:keys [source access cols scan-filter]} key]
+  (let [t (get-in db [:tables source])
+        x (first key)]
+    (case access
+      :scan (if scan-filter
+              (storage/scan t (first scan-filter) (second scan-filter))
+              (rows db source))
+      :entity (when (number? x) (map #(vector x %) (storage/lookup t x)))
+      :reverse (map #(vector % x) (storage/seek-value t x))
+      :literal (storage/scan t '= x)
+      :arranged (get-in db [:arrangements source cols key])
+      :exact (when (if t
+                     (and (number? x) (contains? (storage/lookup t x) (second key)))
+                     (contains? (get-in db [:views source]) key))
+               [key]))))
+
+(defn- extend-row [db {:keys [left-key terms negative?] :as step} binding]
+  (let [matches (keep #(unify terms binding %) (candidates db step (left-key binding)))]
+    (if negative? (when (empty? matches) [binding]) matches)))
+
+(defn batch [db {:keys [seed steps projection]}]
+  (let [db (arrange db steps)
+        results (reduce (fn [bs {:keys [kind run] :as step}]
+                          (if (= kind :expression)
+                            (keep run bs)
+                            (mapcat #(extend-row db step %) bs)))
+                        [seed] steps)]
+    (project/batch projection results)))

@@ -48,6 +48,7 @@
         removed (s/apply-delta left {[5 5] -1 [6 6] -1 [7 700] -1 [8 8] -1})]
     (is (identical? base (s/apply-delta base {})))
     (is (= 4 (:blocks (s/table-info base))))
+    (is (= (hash (into {} (:blocks base))) (hash (into {} (:blocks base)))))
     (is (= 3 (s/shared-blocks base left) (s/shared-blocks left right)
            (s/shared-blocks base removed)))
     (is (= [#{7} #{700} #{701} #{}] (mapv #(s/lookup % 7) [base left right removed])))

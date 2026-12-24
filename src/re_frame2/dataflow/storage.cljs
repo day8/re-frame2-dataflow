@@ -52,7 +52,10 @@
         es (js/Uint32Array. n)
         [vs dict] (value-column (:type table) rows start n)
         b (Block. es vs dict)
-        token (js/Object.freeze #js {})]
+        token (js-obj)
+        ;; Initialise the identity hash before freezing the token.
+        _ (hash token)]
+    (js/Object.freeze token)
     (dotimes [i n] (aset es i (nth (aget rows (+ start i)) 0)))
     (.set buffers token b)
     (-> table
