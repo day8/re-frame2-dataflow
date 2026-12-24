@@ -34,9 +34,10 @@
 
 (defn edit [{:keys [versions current selected] :as s} patch label]
   (let [old (current-db s)
-        {:keys [db-after changes view-changes]}
+        {:keys [db-after changes view-changes work]}
         (d/with old [(assoc patch :db/id selected)])
         node {:db db-after :changes changes :delta (:seniors view-changes)
+              :counts (get-in work [:seniors :stage-deltas])
               :person selected :label label :parent current}]
     (assoc s :current (count versions) :versions (conj versions node))))
 
@@ -76,7 +77,19 @@
        "<b>" (if (pos? w) "+1" "−1") "</b>"
        "<span>[" id " " (if (= attr :salary) (cash v) (pr-str v)) "]</span></div>"))
 
-(defn render-edit! [{:keys [db parent changes delta] id :person} current]
+(defn render-edit! [{:keys [db parent changes delta counts] id :person} current]
+  (markup! "trace"
+           (str "<b>DB " parent " → " current " · Changes leaving each clause</b>"
+                "<div id='counts'>"
+                (apply str (map (fn [label n]
+                                  (str "<span class='" (when (pos? n) "hit")
+                                       "'><strong>" n "</strong>" label "</span>"))
+                                ["Team" "Salary" "Threshold" "Name"] counts))
+                "</div><p>Each number counts distinct changes after cancellation. "
+                (if (and (= 2 (second counts)) (zero? (nth counts 2)))
+                  "Both salaries pass. Their effects cancel before the name lookup."
+                  "A zero means this clause sent no changes to the next one.")
+                "</p>"))
   (text! "transition" (str "DB " parent " → " current))
   (text! "changes-caption" "−1 removes a fact. +1 adds one.")
   (markup! "change-set"
@@ -103,6 +116,7 @@
        (if pass? "yes'>Yes" "no'>No") "</b></div>"))
 
 (defn render-start! [db selected]
+  (text! "trace" "Make an edit, then reopen this panel to see which clauses passed changes along.")
   (let [{:keys [name dept salary]} (person db selected)]
     (text! "transition" "DB 0")
     (text! "changes-caption" "No edits yet. Here’s the starting point.")

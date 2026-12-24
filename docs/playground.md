@@ -18,6 +18,11 @@ returns.
 3. Choose **To Sales**. Bob’s salary stays at $115,000. His name leaves the
    view because he no longer works in Engineering.
 
+Open **View query** after each edit. The four counts come from the transaction
+report. For the first raise they are 0, 2, 1 and 1. On the second raise they
+are 0, 2, 0 and 0. Both salary facts qualify, so the opposite changes cancel
+when the salary is projected away. The name lookup receives no changes.
+
 The signed rows come from the transaction report. **Verify result** runs the
 query again against the selected database and compares the answers. The
 identity check compares the result object with the one held by the selected

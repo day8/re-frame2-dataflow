@@ -71,7 +71,8 @@ your application.
 
 Treat a database value as opaque. It contains references to private buffers.
 A printed app-db or a JSON copy cannot restore those buffers. For persistence
-or server rendering, transfer the source facts and recreate the views.
+or server rendering, use [snapshot and restore](values.md#save-and-restore)
+to transfer the supplied facts and recreate the views.
 
 The example classifies the app-db path holding both snapshots as sensitive
 and also marks the salary field on the event and the membership subscription's

@@ -117,8 +117,9 @@
       <h2 id="query-title">The Datalog query</h2>
       <form method="dialog"><button class="plain" aria-label="Close" autofocus>Close ×</button></form>
     </div>
-    <p>Each clause mentions the same employee, <code>?e</code>. Only that ID and the matching name appear in the result.</p>
+    <p>Repeating <code>?e</code> makes the facts describe the same employee. Only the ID and name appear in the result.</p>
     <pre id="datalog"></pre>
+    <div id="trace"></div>
     <p>A materialised view keeps the answer in the database. The transaction report tells us which rows entered or left.</p>
     <pre>(def db (d/materialise db0 :seniors query))
 (def report (d/with db [{:db/id 102 :salary 105000}]))

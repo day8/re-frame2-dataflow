@@ -130,6 +130,11 @@ tbody tr.selected td:last-child { border-radius: 0 8px 8px 0 }
 dialog { border-radius: 19px; border: 1px solid var(--line); width: min(94vw, 620px); color: var(--ink); padding: clamp(17px, 3vw, 30px) }
 dialog::backdrop { background: #13274780 }
 dialog p { margin: 14px 0 }
+#trace { margin-top: 15px; font-size: 14px }
+#counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 8px }
+#counts span { text-align: center; border-radius: 8px; padding: 8px 2px; background: #edf1f7; font-size: 12px }
+#counts .hit { background: #dcf4e8; color: var(--green) }
+#counts strong { display: block; font-size: 20px }
 pre { background: #f0f4fd; color: #133066; padding: 16px; border-radius: 9px; font-size: 14px; overflow: auto }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 @media (prefers-reduced-motion: no-preference) {
