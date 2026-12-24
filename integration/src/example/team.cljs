@@ -24,22 +24,33 @@
 
 (rf/reg-event ::start
   (fn [{:keys [db]} _]
-    {:db (assoc db ::team {:current (initial-snapshot)})}))
+    {:db (assoc (dissoc db ::error) ::team {:current (initial-snapshot)})}))
+
+(defn- apply-pay [db edits]
+  (let [current (get-in db [::team :current])
+        tx (mapv (fn [[id salary]] {:db/id id :salary salary}) edits)
+        updated (d/db-with current tx)]
+    (if (identical? updated current)
+      db
+      (assoc db ::team {:current updated :previous current}))))
 
 (rf/reg-event ::pay
-  {:sensitive [[:salary]]}
-  (fn [{:keys [db]} [_ {:keys [id salary]}]]
-    (let [current (get-in db [::team :current])
-          updated (d/db-with current [{:db/id id :salary salary}])]
-      {:db (if (identical? updated current)
-             db
-             (assoc db ::team {:current updated :previous current}))})))
+  {:sensitive [[:edits]]}
+  (fn [{:keys [db]} [_ {:keys [edits]}]]
+    (try
+      {:db (apply-pay (dissoc db ::error) edits)}
+      (catch :default cause
+        ;; A rejected salary leaves both the active database and undo slot intact.
+        (if (= :salary (:attribute (ex-data cause)))
+          {:db (assoc db ::error :invalid-salary)}
+          (throw cause))))))
 
 (rf/reg-event ::undo
   (fn [{:keys [db]} _]
-    {:db (if-let [previous (get-in db [::team :previous])]
-           (assoc db ::team {:current previous})
-           db)}))
+    (let [db (dissoc db ::error)]
+      {:db (if-let [previous (get-in db [::team :previous])]
+             (assoc db ::team {:current previous})
+             db)})))
 
 (rf/reg-sub ::members
   {:sensitive [[]]}

@@ -32,3 +32,14 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: day8/re-frame2
+          ref: a76a8945390131f82093c926c37f70f356d59feb
+          sparse-checkout: /implementation/core/src/
+          sparse-checkout-cone-mode: false
+          path: integration/upstream
+          persist-credentials: false
+      - run: npm run test:integration
+        env:
+          REFRAME2_SRC: upstream/implementation/core/src

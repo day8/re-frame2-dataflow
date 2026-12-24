@@ -1,7 +1,8 @@
-{:source-paths ["src" "../src" "../../re-frame2/implementation/core/src"]
+{:source-paths ["src" "../src"
+                #shadow/env ["REFRAME2_SRC" "../../re-frame2/implementation/core/src"]]
  :builds
  {:smoke {:target :node-script
           :output-to ".shadow-cljs/smoke.js"
           :js-options {:js-provider :shadow
-                       :js-package-dirs ["../../re-frame2/implementation/node_modules"]}
+                       :js-package-dirs ["../node_modules"]}
           :main example.smoke/main}}}
