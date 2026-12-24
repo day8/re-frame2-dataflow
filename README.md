@@ -3,8 +3,8 @@
 [![Tests](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml/badge.svg)](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml)
 
 **re-frame2-dataflow** is a ClojureScript library that provides an immutable,
-in-memory entity–attribute–value (EAV) database with Datalog queries and
-materialised views.
+in-memory entity–attribute–value (EAV) database with
+incrementally maintained Datalog views.
 
 ## What's interesting?
 
