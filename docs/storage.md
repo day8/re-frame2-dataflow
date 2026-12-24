@@ -45,10 +45,9 @@ Position one contains Eli’s salary. Position one of the **name** table is
 Nora. **Positions line up within a table. Across tables, match IDs.**
 
 Each attribute has one declared type and the same two-column layout.
-Within each block the engine can store names and teams as small integers
-that look up values in a dictionary. For instance, the three team values
-above can be stored as `[0 0 1]` with the dictionary
-`[:engineering :design]`. Salary values are already numbers. Mentor values
+Here the three names are distinct, so V holds them directly. The three team
+values use codes `[0 0 1]` with dictionary `[:engineering :design]`.
+Salary values are already numbers. Mentor values
 are IDs that refer back to the same entity space.
 
 * **Absent** means zero rows. Nora occupies no slot in the salary table.
@@ -106,16 +105,16 @@ which attributes each entity has. It saves searching every table to learn
 where that employee occurs.
 
 For the ten facts above, E consumes 40 bytes. With one block per attribute,
-V consumes 3 bytes for the name codes, 3 for the team codes, 8 for the two
-salaries and 8 for the two references. That is **62 bytes of typed buffers**.
-The dictionaries, attribute map, directory, reverse index and object
+V consumes 3 bytes for the team codes, 8 for the two salaries and 8 for the
+two references. That is **59 bytes of typed buffers**.
+The array of name strings, dictionaries, attribute map, directory, reverse index and object
 overheads all occupy additional memory. For a dataset this small they can
 easily dominate. The figure is an accounting example, not a heap estimate.
 
 ```clojure
 (reduce + (map #(:bytes (d/table-info staff %))
                [:name :team :salary :mentors]))
-;; => 62
+;; => 59
 ```
 
 An attribute table is a logical unit of storage. It can span many immutable
@@ -132,21 +131,22 @@ database value. The rows have no transaction-time field.
 ## Layout
 
 A persistent sorted map associates the first entity in each block with an
-opaque token. A private weak map ties that token to a pair of typed arrays
-and an optional value dictionary. No public read returns a mutable buffer.
+opaque token. A private weak map ties that token to the E and V columns.
+No public read returns a mutable buffer.
 Keeping an old snapshot alive retains its blocks. Once all snapshots and
 pending reads drop a block, its buffers become eligible for garbage collection.
 
 Every E takes four bytes in a `Uint32Array`. The schema determines V.
 
-| Attribute type | V representation | Bytes per V |
+| Attribute type | V representation | Typed bytes per V |
 | --- | --- | ---: |
 | `:int` | Signed `Int32Array` | 4 |
 | `:ref` | Positive ID in a `Uint32Array` | 4 |
 | `:long` | Safe integer in a `Float64Array` | 8 |
 | `:double` | Finite number in a `Float64Array` | 8 |
 | `:boolean` | Zero or one in a `Uint8Array` | 1 |
-| `:keyword`, `:string`, `:any` | Unsigned index into a block-local dictionary | 1, 2 or 4 |
+| `:string`, all distinct in this block | One JavaScript string reference per row | 0 |
+| `:keyword`, `:any`, `:string` with repeats | Unsigned index into a block-local dictionary | 1, 2 or 4 |
 
 The safe integer range is −9,007,199,254,740,991 to 9,007,199,254,740,991.
 A dictionary containing up to 256 distinct values uses one byte per code.
@@ -156,7 +156,34 @@ own block. Comparing values across blocks requires resolving the codes.
 The `:bytes` statistic counts E and V typed buffers. It excludes dictionary
 contents, object headers, indexes and the rest of the database. Two snapshots
 can share most of these bytes, so adding their totals can overstate the space
-their buffers occupy.
+their buffers occupy. Use `(d/retained-info [before after branch] :name)` to
+count each shared buffer once. Its `:dictionary-entries` counts slots across
+distinct arrays, including direct string arrays. The same string may occupy
+several slots. The JavaScript engine controls how much memory the text uses.
+
+## Two kinds of string column
+
+Consider a search for names starting with `"Mc"`. A block of five labels
+could have only three different spellings.
+
+```text
+E                   [ 13,  19,  21,  39,  40 ]
+V codes             [  0,   1,   0,   2,   1 ]
+dictionary          ["McKay", "Liu", "McNeil"]
+starts-with? "Mc"   [  yes,    no,     yes  ]
+matching E          [ 13,  21,  39 ]
+```
+
+The scan tests three strings. It then reads the five small codes to select
+IDs. When no spelling matches, it can skip the codes completely. An exact
+lookup searches for one spelling in the dictionary, then compares codes.
+An ID-only query can leave the actual names there.
+
+In a block of unique profile paths, the codes would always be
+`[0 1 2 …]`. The engine omits that array. A successful exact lookup already
+has the offset into E. A prefix search must still examine each path. The
+choice is local to a block, so both layouts can coexist in one table.
+If you often look up a single exact value, consider `:index? true`.
 
 ## Reading
 
@@ -179,6 +206,13 @@ Transactions resolve edits into a map of effective differences before
 storage sees them. For a change from 100 to 125 at entity 102, the map is
 `{[102 100] -1, [102 125] 1}`. A change that leaves the same facts contributes
 no differences.
+
+A replacement of a single value can share the entire E column. Switching
+one of several occurrences of a label to another existing label copies only
+the code vector. Renaming the only occurrence to a new spelling copies only
+the dictionary or direct string array. Numeric replacements copy only V.
+The parent keeps every original buffer. If dictionary size changes or the
+edit changes the shape of the table, the normal path is as follows.
 
 1. Route all differences against the **parent's** block boundaries. A child
    can have different boundaries after removing the first entity of a block.

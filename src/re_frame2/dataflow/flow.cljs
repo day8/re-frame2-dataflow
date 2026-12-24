@@ -83,7 +83,11 @@
          output {:stage-deltas work :output-count (count output)}])
       (let [step (nth steps i)
             dr (get changes (:source step))
-            [next-step raw] (advance-step before after step delta dr)
+            ;; Initial loading read the filtered column. Later changes arrive
+            ;; as ordinary facts, so their guard still runs on every edit.
+            [next-step raw] (if (and (nil? before) (= i 1) (:scan-filter (first steps)))
+                              [step delta]
+                              (advance-step before after step delta dr))
             next-delta (prune step raw)]
         (recur (inc i) (assoc active i next-step) next-delta
                (conj work (count next-delta)))))))

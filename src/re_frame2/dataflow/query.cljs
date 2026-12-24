@@ -2,6 +2,7 @@
   "Compile a finite, data-only Datalog subset. Both evaluators share the
    language and row matcher. Batch evaluation never uses incremental state."
   (:require [clojure.string :as str]
+            [re-frame2.dataflow.comparison :as cmp]
             [re-frame2.dataflow.facts :as facts]
             [re-frame2.dataflow.project :as project]
             [re-frame2.dataflow.storage :as storage]))
@@ -28,27 +29,27 @@
         (if part [part (update parts part conj x)] (fail "Missing query section" x))))
     [nil {}] query)))
 
-(def ^:private predicates
-  {'= = 'not= not= '< < '<= <= '> > '>= >=})
-
 (def ^:private arithmetic {'+ + '- - '* * '/ /})
 
 (defn- expression [bound [expr output :as clause]]
   (let [[op x y] expr
-        pred (predicates op)
+        pred (cmp/predicates op)
         f (or pred (arithmetic op))]
     (when-not (and f (= 3 (count expr)) (= (if pred 1 2) (count clause))
                    (or pred (and (variable? output) (not (contains? bound output))))
                    (every? #(and (some? %) (not= '_ %)
                                  (or (not (variable? %)) (contains? bound %))) [x y]))
       (fail "Expected a binary predicate or an arithmetic expression with a fresh output" clause))
-    (let [numeric? (not (#{'= 'not=} op))]
+    (let [text? (cmp/text op)
+          numeric? (not (or text? (#{'= 'not=} op)))]
       {:kind :expression
        :next-bound (if pred bound (conj bound output))
        :expr expr
        :run (fn [binding]
               (let [a (resolve-term binding x)
                     b (resolve-term binding y)]
+                (when (and text? (not (and (string? a) (string? b))))
+                  (fail "Expected two strings" expr))
                 (when (and numeric? (not (and (number? a) (number? b))))
                   (fail "Expected numeric operands" expr))
                 (if pred
@@ -100,14 +101,17 @@
     (expression bound clause)
     :else (pattern db bound clause false)))
 
-(defn- select-scan [db [p guard :as steps]]
-  ;; An initial numeric comparison can be evaluated directly on the V buffers.
+(defn- select-scan [db seed [p guard :as steps]]
+  ;; Scan an initial comparison directly on typed buffers or dictionary entries.
   ;; Keep the ordinary expression in the differential program for later edits.
-  (let [[op t c] (:expr guard)
+  (let [[op t y] (:expr guard)
+        c (resolve-term seed y)
         [e v] (:terms p)]
     (if (and (= :scan (:access p)) (not (:negative? p))
-             (variable? v) (= t v) (not= e v) (number? c) (predicates op)
-             (#{:double :long :int :ref} (get-in db [:schema (:source p) :type])))
+             (contains? (:tables db) (:source p))
+             (variable? v) (= t v) (not= e v)
+             (or (not (variable? y)) (contains? seed y))
+             (cmp/scannable? (get-in db [:schema (:source p) :type]) op c))
       (assoc-in steps [0 :scan-filter] [op c])
       steps)))
 
@@ -138,9 +142,10 @@
     (let [steps (reduce (fn [steps clause]
                           (let [bound (or (:next-bound (peek steps)) (set params))]
                             (conj steps (compile-clause db bound clause))))
-                        [] where)]
-      {:seed (zipmap params inputs) :width (count find)
-       :steps (prune-bindings (select-scan db steps) where find with)
+                        [] where)
+          seed (zipmap params inputs)]
+      {:seed seed :width (count find)
+       :steps (prune-bindings (select-scan db seed steps) where find with)
        :deps (into #{} (keep :source) steps)
        :projection (project/compile-find find (or with []) (:next-bound (peek steps)))})))
 
@@ -221,7 +226,7 @@
               guard (get steps (inc i))
               [op x y] (:expr guard)
               k (resolve-term seed y)
-              typed? (#{:int :long :double :ref} (get-in db [:schema source :type]))
+              kind (get-in db [:schema source :type])
               scan (when (and (= e entity) (not negative?) (not= e v)
                               (contains? (:tables db) source))
                      (cond
@@ -229,10 +234,10 @@
                        (or (not (variable? v)) (contains? seed v))
                        [source '= (resolve-term seed v)]
                        (and retain (not (some #{v} retain))) [source nil nil]
-                       (and (= x v) (predicates op) (:retain guard)
+                       (and (= x v) (:retain guard)
                             (not (some #{v} (:retain guard)))
                             (or (not (variable? y)) (contains? seed y))
-                            (or (#{'= 'not=} op) (and typed? (number? k))))
+                            (cmp/scannable? kind op k))
                        [source op k]))]
           (if scan
             (recur (+ i (if (and (variable? v) (not (contains? seed v)) (second scan)) 2 1))
@@ -262,7 +267,14 @@
   (if-let [{:keys [entity scans tail]} (membership-prefix db steps seed)]
     (let [ids (matching-ids db scans)]
       (if (and (empty? tail) (= [entity] (:terms projection)))
-        (into #{} (map #(vector (aget ids %))) (range (alength ids)))
+        (loop [i 0 out (transient #{})]
+          (if (= i (alength ids))
+            (persistent! out)
+            (recur (inc i) (conj! out [(aget ids i)]))))
         (run-tail db (map #(assoc seed entity (aget ids %)) (range (alength ids)))
                   tail projection)))
-    (run-tail db [seed] steps projection)))
+    ;; A filter attached to the first scan has already checked its guard.
+    (run-tail db [seed] (if (:scan-filter (first steps))
+                          (cons (first steps) (subvec steps 2))
+                          steps)
+              projection)))

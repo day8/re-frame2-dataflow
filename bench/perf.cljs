@@ -51,7 +51,13 @@
                    (measure 16 #(d/q query base) #(check expected %))))]
     {:label (search '[:find ?e :where [?e :team "team/0"]] #(= (:team %) "team/0"))
      :unique (search '[:find ?e :where [?e :path "profile/7000"]] #(= (:db/id %) 7000))
-     :miss (search '[:find ?e :where [?e :path "absent"]] (constantly false))}))
+     :miss (search '[:find ?e :where [?e :path "absent"]] (constantly false))
+     :prefix (search '[:find ?e :where [?e :team ?s] [(starts-with? ?s "team/0")]]
+                     #(= (:team %) "team/0"))
+     :substring-miss (search '[:find ?e :where [?e :team ?s] [(includes? ?s "absent")]]
+                             (constantly false))
+     :unique-prefix (search '[:find ?e :where [?e :path ?s] [(starts-with? ?s "profile/7000")]]
+                            #(= (:db/id %) 7000))}))
 
 (defn- run []
   (let [tx (mapv employee (range 1 (inc n)))

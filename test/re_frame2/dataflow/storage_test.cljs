@@ -35,10 +35,10 @@
 
 (deftest dictionary-code-width
   (doseq [[n width] [[256 1] [257 2]]]
-    (let [rows (mapv #(vector % (str "name-" %)) (range 1 (inc n)))
+    (let [rows (mapv #(vector % (str "name-" (mod % n))) (range 1 (+ 2 n)))
           t (add-all {:type :string} rows)]
       (is (= rows (vec (s/entries t))))
-      (is (= (* n (+ width 4)) (:bytes (s/table-info t)))))))
+      (is (= (* (inc n) (+ width 4)) (:bytes (s/table-info t)))))))
 
 (deftest snapshot-sharing
   (let [base (add-all {:type :int :block-size 4 :index? true}

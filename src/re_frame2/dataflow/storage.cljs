@@ -1,6 +1,7 @@
 (ns re-frame2.dataflow.storage
   "Immutable two-column tables. Only validated, effective deltas enter this layer."
-  (:require [re-frame2.dataflow.simd :as simd]))
+  (:require [re-frame2.dataflow.comparison :as cmp]
+            [re-frame2.dataflow.simd :as simd]))
 
 ;; A persistent tree maps each block's first E to an opaque identity. Keep the
 ;; writable buffers out of the returned values, even when inspecting a snapshot.
@@ -11,10 +12,33 @@
 
 (defn- block [token] (.get buffers token))
 (defn- length [^Block b] (.-length (.-es b)))
-(defn- block-bytes [^Block b] (+ (.-byteLength (.-es b)) (.-byteLength (.-vs b))))
+(defn- block-bytes [^Block b]
+  (+ (.-byteLength (.-es b)) (if-some [vs (.-vs b)] (.-byteLength vs) 0)))
 (defn- value-at [^Block b i]
-  (let [v (aget (.-vs b) i)]
+  (let [v (if-some [vs (.-vs b)] (aget vs i) i)]
     (if-some [dict (.-dictionary b)] (aget dict v) v)))
+
+(defn- code-buffer [size n]
+  (cond
+    (<= size 256) (js/Uint8Array. n)
+    (<= size 65536) (js/Uint16Array. n)
+    :else (js/Uint32Array. n)))
+
+(defn- string-column [rows start n]
+  ;; Native maps have the required equality for strings. Codes follow first
+  ;; appearance. With all distinct strings the row offset IS the code.
+  (let [dict (array)
+        codes (js/Map.)]
+    (dotimes [i n]
+      (let [s (nth (aget rows (+ start i)) 1)]
+        (when-not (.has codes s)
+          (.set codes s (dec (.push dict s))))))
+    (if (= n (.-length dict))
+      [nil dict]
+      (let [vs (code-buffer (.-length dict) n)]
+        (dotimes [i n]
+          (aset vs i (.get codes (nth (aget rows (+ start i)) 1))))
+        [vs dict]))))
 
 (defn- dictionary-column [rows start n]
   (let [dict (array)
@@ -26,18 +50,15 @@
                            (if (contains? m v)
                              m
                              (assoc! m v (dec (.push dict v))))))))
-        size (.-length dict)
-        vs (cond
-             (<= size 256) (js/Uint8Array. n)
-             (<= size 65536) (js/Uint16Array. n)
-             :else (js/Uint32Array. n))]
+        vs (code-buffer (.-length dict) n)]
     (dotimes [i n]
       (aset vs i (get codes (nth (aget rows (+ start i)) 1))))
     [vs dict]))
 
 (defn- value-column [kind rows start n]
-  (if (#{:keyword :string :any} kind)
-    (dictionary-column rows start n)
+  (case kind
+    :string (string-column rows start n)
+    (:keyword :any) (dictionary-column rows start n)
     (let [vs (case kind
                :int (js/Int32Array. n)
                :ref (js/Uint32Array. n)
@@ -47,19 +68,22 @@
         (aset vs i (nth (aget rows (+ start i)) 1)))
       [vs (when (= kind :boolean) #js [false true])])))
 
+(defn- seal [b]
+  (let [token (js-obj)
+        ;; Initialise the identity hash before freezing the token.
+        _ (hash token)]
+    (js/Object.freeze token)
+    (.set buffers token b)
+    token))
+
 (defn- add-block [table rows start end]
   (let [n (- end start)
         es (js/Uint32Array. n)
         [vs dict] (value-column (:type table) rows start n)
-        b (Block. es vs dict)
-        token (js-obj)
-        ;; Initialise the identity hash before freezing the token.
-        _ (hash token)]
-    (js/Object.freeze token)
+        b (Block. es vs dict)]
     (dotimes [i n] (aset es i (nth (aget rows (+ start i)) 0)))
-    (.set buffers token b)
     (-> table
-        (update :blocks assoc (aget es 0) token)
+        (update :blocks assoc (aget es 0) (seal b))
         (update :rows + n)
         (update :bytes + (block-bytes b)))))
 
@@ -124,8 +148,8 @@
                     (if (fresh? token)
                       (let [^Block b (block token)
                             dict (.-dictionary b)]
-                        (cond-> (-> m (update :blocks inc)
-                                    (add-buffer (.-es b)) (add-buffer (.-vs b)))
+                        (cond-> (-> m (update :blocks inc) (add-buffer (.-es b)))
+                          (.-vs b) (add-buffer (.-vs b))
                           (fresh? dict) (update :dictionary-entries + (alength dict))))
                       m))]
     (reduce #(reduce-kv add-block %1 (:blocks %2))
@@ -182,43 +206,70 @@
                        (fn [^Block b]
                          (eduction (map #(aget (.-es b) %)) (range (length b)))))))
 
-(def ^:private predicates
-  {'= = 'not= not= '< < '> > '<= <= '>= >=})
+(defn- offsets-where [n hit?]
+  (let [out (js/Uint32Array. n)]
+    (loop [i 0 j 0]
+      (if (= i n)
+        (.subarray out 0 j)
+        (if (hit? i)
+          (do (aset out j i) (recur (inc i) (inc j)))
+          (recur (inc i) j))))))
+
+(defn- code-for [dict x]
+  ;; JS identity agrees with value equality for strings. Structured values
+  ;; (including keywords) still need ClojureScript equality.
+  (if (string? x)
+    (.indexOf dict x)
+    (loop [i 0]
+      (cond
+        (= i (alength dict)) -1
+        (= (aget dict i) x) i
+        :else (recur (inc i))))))
+
+(defn- equal-offsets [vs code]
+  ;; Native typed-array search skips an entire run of nonmatches in one call.
+  (let [out (js/Uint32Array. (alength vs))]
+    (loop [i (.indexOf vs code) j 0]
+      (if (= -1 i)
+        (.subarray out 0 j)
+        (do (aset out j i) (recur (.indexOf vs code (inc i)) (inc j)))))))
 
 (defn- matching-offsets [^Block b op k pred typed-int?]
-  (if typed-int?
-    (simd/select-i32 (.-vs b) op k)
-    (let [dict (.-dictionary b)
-          coded? (and dict (#{'= 'not=} op))
-          k (if coded?
-              (loop [i 0]
-                (cond
-                  (= i (alength dict)) -1
-                  (= (aget dict i) k) i
-                  :else (recur (inc i))))
-              k)
-          vs (.-vs b)
-          n (length b)]
-      (if (and coded? (= op '=) (= k -1))
-        (js/Uint32Array. 0)
-        (let [out (js/Uint32Array. n)]
-          (loop [i 0 j 0]
-            (if (= i n)
-              (.subarray out 0 j)
-              (if (pred (if coded? (aget vs i) (value-at b i)) k)
-                (do (aset out j i) (recur (inc i) (inc j)))
-                (recur (inc i) j)))))))))
+  (let [dict (.-dictionary b)
+        vs (.-vs b)
+        n (length b)]
+    (cond
+      typed-int? (simd/select-i32 vs op k)
+
+      (and dict (#{'= 'not=} op))
+      (let [code (code-for dict k)]
+        (cond
+          (and (= op '=) (= code -1)) (js/Uint32Array. 0)
+          (and (= op '=) (nil? vs)) (js/Uint32Array. #js [code])
+          (= op '=) (equal-offsets vs code)
+          vs (offsets-where n #(not= (aget vs %) code))
+          :else (offsets-where n #(not= % code))))
+
+      ;; Direct strings already use each code exactly once.
+      (nil? vs) (offsets-where n #(pred (aget dict %) k))
+
+      (and dict (cmp/text op))
+      (let [mask (js/Uint8Array. (alength dict))]
+        (dotimes [i (alength dict)]
+          (when (pred (aget dict i) k) (aset mask i 1)))
+        (if (= -1 (.indexOf mask 1))
+          (js/Uint32Array. 0)
+          (offsets-where n #(== 1 (aget mask (aget vs %))))))
+
+      :else (offsets-where n #(pred (aget vs %) k)))))
 
 (defn- select-block [b op k pred typed-int?]
   (let [offsets (matching-offsets b op k pred typed-int?)]
     (eduction (map #(row-at b (aget offsets %))) (range (alength offsets)))))
 
-(defn select-ids
-  "Return a fresh ascending vector of matching IDs. No pair or binding objects
-   are needed when a filter's only output is entity membership."
-  [table op k]
+(defn- scan-ids [table op k]
   (let [out (js/Uint32Array. (:rows table))
-        pred (get predicates op)
+        pred (get cmp/predicates op)
         int? (and (= :int (:type table)) (number? k))
         append
         (fn [used [_ token]]
@@ -235,6 +286,17 @@
                     (do (aset out j id) (recur (inc i) (inc j) id))))))))]
     (.subarray out 0 (reduce append 0 (:blocks table)))))
 
+(defn select-ids
+  "Return a fresh ascending vector of matching IDs. No pair or binding objects
+   are needed when a filter's only output is entity membership."
+  [table op k]
+  (if (and (= '= op) (:index table))
+    (let [ids (get (:index table) k)
+          out (js/Uint32Array. (count ids))]
+      (reduce (fn [i e] (aset out i e) (inc i)) 0 ids)
+      (.sort out))
+    (scan-ids table op k)))
+
 (defn intersect-ids!
   "Intersect two ordered unique scratch vectors, reusing the left buffer."
   [left right]
@@ -248,9 +310,9 @@
           :else (do (aset left n a) (recur (inc i) (inc j) (inc n))))))))
 
 (defn scan
-  "Ordered matching rows. Ordering predicates require a numeric column and bound."
+  "Ordered matching rows. Callers validate column and bound types."
   [table op k]
-  (let [pred (get predicates op)
+  (let [pred (get cmp/predicates op)
         typed-int? (and (= :int (:type table)) (number? k))]
     (when-not pred
       (throw (ex-info "Unknown comparison" {:op op})))
@@ -266,6 +328,42 @@
     (update index v (fnil conj #{}) e)
     (let [left (disj (get index v) e)]
       (if (empty? left) (dissoc index v) (assoc index v left)))))
+
+(defn- changed-copy [xs i v]
+  (let [out (.slice xs)]
+    (aset out i v)
+    out))
+
+(defn- replace-value [^Block b i v]
+  ;; Stay in this layout only if the dictionary remains exact. Growing or
+  ;; shrinking it goes through the normal packer, which chooses a code width.
+  (let [es (.-es b)
+        vs (.-vs b)
+        dict (.-dictionary b)]
+    (if-not dict
+      (Block. es (changed-copy vs i v) nil)
+      (let [code (code-for dict v)
+            old (if vs (aget vs i) i)
+            sole? (or (nil? vs) (and (= i (.indexOf vs old)) (= -1 (.indexOf vs old (inc i)))))]
+        (cond
+          (and sole? (= code -1)) (Block. es vs (changed-copy dict old v))
+          (and (not sole?) (>= code 0)) (Block. es (changed-copy vs i code) dict))))))
+
+(defn- replace-one [table delta]
+  ;; The effective delta must retract and add at the same E. Do not assume
+  ;; one row per entity, even when a caller supplies an unindexed table.
+  (when (= 2 (count delta))
+    (let [[[[e x] w] [[other y] z]] (seq delta)]
+      (when (and (= e other) (= w (- z)))
+        (let [[old v] (if (neg? w) [x y] [y x])
+              [start token] (floor-entry (:blocks table) e)
+              ^Block b (block token)
+              es (.-es b)
+              i (lower-bound es e)]
+          (when (and (or (= (inc i) (length b)) (not= e (aget es (inc i))))
+                     (= old (value-at b i)))
+            (when-let [replacement (replace-value b i v)]
+              (assoc-in table [:blocks start] (seal replacement)))))))))
 
 (defn- changes-by-block
   "Route against the original boundaries. A deletion may change a block's
@@ -306,9 +404,9 @@
   [table delta]
   (if (empty? delta)
     table
-    (let [changes (changes-by-block (:blocks table) delta)
-          next-table (reduce-kv (fn [t k adds] (rewrite t k adds delta))
-                                table changes)]
+    (let [next-table (or (replace-one table delta)
+                         (reduce-kv (fn [t k adds] (rewrite t k adds delta))
+                                    table (changes-by-block (:blocks table) delta)))]
       (if-some [index (:index table)]
         (assoc next-table :index (reduce-kv amend-index index delta))
         next-table))))

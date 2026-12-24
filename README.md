@@ -96,6 +96,7 @@ and the work it adds to writes.
 | --- | --- |
 | Define a schema, transact, pull or save a snapshot | [Database values](docs/values.md) |
 | Write a query or compose materialised views | [Queries and dataflow](docs/queries.md) |
+| Search names, tags and paths | [Text predicates](docs/queries.md#search-text) and [string storage](docs/storage.md#two-kinds-of-string-column) |
 | Count people correctly or maintain payroll | [Aggregates](docs/aggregates.md) |
 | Maintain a graph through insertions and deletions | [Reachability](docs/recursion.md) |
 | Integrate with a real re-frame2 frame | [Events, subscriptions and undo](docs/re-frame2.md) |
@@ -124,6 +125,7 @@ npm run build
 npx playwright install chromium
 npm run test:browser
 npm run bench
+npm run bench:browser
 ```
 
 The [re-frame2 integration check](docs/re-frame2.md) additionally requires a

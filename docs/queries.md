@@ -33,7 +33,7 @@ scalar parameters. A materialised query keeps the arguments it was given.
 | `[(+ ?salary ?bonus) ?pay]` | Calculate a fresh variable |
 | `(not [?e :suspended true])` | Keep a binding only if the pattern has no match |
 
-Predicates are `=`, `not=`, `<`, `<=`, `>` and `>=`. Ordered comparisons
+Comparisons are `=`, `not=`, `<`, `<=`, `>` and `>=`. Ordered comparisons
 require numbers. Arithmetic supports `+`, `-`, `*` and `/` with two numeric
 operands. Non-finite results fail. All variables in predicates and negative
 patterns must already be bound. Negation handles one pattern at a time.
@@ -43,6 +43,30 @@ Queries return sets of vectors, one slot per `:find` term. For grouping,
 `:with` and the supported aggregate functions see [Aggregates](aggregates.md).
 The initial language has no disjunction, arbitrary recursive rules, dynamic
 attribute names or result ordering.
+
+## Search text
+
+```clojure
+(def by-name
+  '[:find ?e ?name
+    :in $ ?prefix
+    :where [?e :name ?name]
+           [(starts-with? ?name ?prefix)]])
+
+(d/q by-name db1 "Bo") ;; => #{[102 "Bob"]}
+(def names (d/materialise db1 :names by-name "Bo"))
+```
+
+`starts-with?`, `ends-with?` and `includes?` take two strings. Matching is
+literal, case-sensitive and uses JavaScript UTF-16 code units. An empty
+search string matches every string. There is no regular expression syntax,
+locale conversion or Unicode normalisation. For exact equality, use a
+literal pattern such as `[?e :name "Bob"]`.
+
+Putting the text test immediately after the first unbound `:string` pattern
+lets the scan test each distinct spelling once per block. The search term
+can be a constant or a scalar input. A materialised view checks incoming
+changes against its original term. See [string storage](storage.md#two-kinds-of-string-column).
 
 ## Compose views
 
