@@ -30,11 +30,14 @@ node out/bench.js 16384
 The browser command runs the [Chromium benchmark](../bench/perf.cljs).
 `npm run bench` compiles the [Node benchmark](../bench/bench.cljs) and
 runs it with 4,096 people. The last command runs it with 16,384.
+For the [DataScript comparison](datascript-benchmarks.md), run
+`npm run bench:datascript`. It checks the complete answers from both
+ClojureScript libraries in Chromium and saves the individual samples.
 The [subscription](#sharing-live-indexes) and [size](#browser-bundle-size)
 commands also need the re-frame2 sources.
 
 **Measurement conditions.** These are local results from optimised
-[af26c98](https://github.com/day8/re-frame2-dataflow/tree/af26c98) on
+[e40ae37](https://github.com/day8/re-frame2-dataflow/tree/e40ae37) on
 25 December 2026, Windows, Intel Core Ultra 9 275HX, Chromium
 147.0.7727.15 and Node 26.13.0. Timings are in milliseconds. Each
 benchmark uses synthetic data and checks its answers outside the timer.
@@ -50,8 +53,8 @@ database and one transaction containing the same 12,288 facts.
 
 | Input to `d/db-with` | Median |
 | --- | ---: |
-| 12,288 `:db/add` operations | 11.7 ms |
-| 4,096 entity maps | 12.6 ms |
+| 12,288 `:db/add` operations | 12.4 ms |
+| 4,096 entity maps | 13.7 ms |
 
 This includes validation, staging, packing the columns and publishing the
 snapshot. Input parsing, constructing the transaction and declaring the
@@ -73,11 +76,11 @@ has a declared reverse index.
 
 | Fresh query | IDs returned | Chromium median |
 | --- | ---: | ---: |
-| Exact team label | 1,024 | 0.71 ms |
-| Team prefix `"team/0"` | 1,024 | 0.56 ms |
+| Exact team label | 1,024 | 0.57 ms |
+| Team prefix `"team/0"` | 1,024 | 0.63 ms |
 | Absent substring in team labels | 0 | 0.08 ms |
-| Exact profile path | 1 | 0.11 ms |
-| Profile prefix `"profile/7000"` | 1 | 1.10 ms |
+| Exact profile path | 1 | 0.10 ms |
+| Profile prefix `"profile/7000"` | 1 | 0.71 ms |
 | Absent profile path | 0 | 0.08 ms |
 
 A team prefix tests just 16 strings per block. If no spelling matches,
@@ -89,7 +92,7 @@ Read [how the two string layouts work](storage.md#two-kinds-of-string-column).
 
 | Operation on 16,384 people | Chromium median |
 | --- | ---: |
-| Count the members of one team | 0.18 ms |
+| Count the members of one team | 0.15 ms |
 | Count people in each of 16 teams | 0.5 ms |
 | Build a materialised view of the 16 counts | 0.3 ms |
 
@@ -99,18 +102,23 @@ byte codes and combines 512 block totals by label. It keeps 16 counts of
 Joins can produce several matches per person. See [aggregate semantics](aggregates.md)
 for when a query needs to track distinct contributions.
 
+The [DataScript comparison](datascript-benchmarks.md#why-a-filter-changes-the-result)
+also measures filtered counts. Grouping the 9,829 employees earning at
+least $100,000 into two departments took 0.31 ms in Dataflow. The two
+benchmarks have different distributions and sampling methods.
+
 ## Editing a batch
 
 A maintained query selects IDs from one team with salaries of at least
-100,000. Building that view takes **8.1 ms** in Chromium. Each timing
+100,000. Building that view takes **9.9 ms** in Chromium. Each timing
 below covers all 128 edits, including publishing snapshots and keeping
 the view current. The edits touch all 32 blocks.
 
 | Attribute changed | One transaction | 128 separate transactions |
 | --- | ---: | ---: |
-| Team | 1.8 ms | 2.4 ms |
-| Salary | 1.2 ms | 2.2 ms |
-| Profile path | 1.4 ms | 1.8 ms |
+| Team | 2.3 ms | 2.5 ms |
+| Salary | 1.3 ms | 2.8 ms |
+| Profile path | 1.7 ms | 1.8 ms |
 
 Team and salary edits can affect the answer. Profile paths are independent
 of this view. The benchmark checks every edited value, the unchanged
@@ -159,15 +167,17 @@ maintained view is already built when timing starts.
 
 | Operation | Samples | 4,096 median | 16,384 median | 16,384 p95 |
 | --- | ---: | ---: | ---: | ---: |
-| Apply the edit alone | 151 | 0.018 ms | 0.028 ms | 0.081 ms |
-| Apply the edit and read the maintained view | 151 | 0.031 ms | 0.046 ms | 0.076 ms |
-| Apply the edit and run a fresh query | 31 | 1.055 ms | 2.947 ms | 4.200 ms |
+| Apply the edit alone | 151 | 0.019 ms | 0.021 ms | 0.045 ms |
+| Apply the edit and read the maintained view | 151 | 0.038 ms | 0.038 ms | 0.076 ms |
+| Apply the edit and run a fresh query | 31 | 0.578 ms | 1.386 ms | 2.339 ms |
 
 Both ways of reading return 614 IDs for the smaller dataset and 2,458
 for the larger one. The benchmark checks the complete answers against
 each other and DataScript JS 1.8.1, then counts the results in each timed
-sample. Each row has four warmups. The p95 column gives the 95th percentile
-for the larger dataset.
+sample. For this table and the integer scans below, each size ran in
+three separate Node processes. Each process used four warmups per row
+and the stated sample count. The tables show the median of the three
+medians and the median of the three 95th percentiles for the larger dataset.
 
 Budget separately for building and retaining the view. One edit can
 change thousands of answers in a join. A graph can have quadratically
@@ -182,8 +192,8 @@ warmups and 31 samples. Time includes constructing the result set.
 
 | Scan | 4,096 median | 16,384 median | 16,384 p95 |
 | --- | ---: | ---: | ---: |
-| Scalar JavaScript | 0.537 ms | 1.593 ms | 2.526 ms |
-| WebAssembly SIMD | 0.361 ms | 1.201 ms | 1.565 ms |
+| Scalar JavaScript | 0.308 ms | 0.889 ms | 1.678 ms |
+| WebAssembly SIMD | 0.286 ms | 0.801 ms | 1.133 ms |
 
 [SIMD is opt-in](simd.md). The scan copies values into Wasm memory and
 compares four lanes at a time. The benchmark checks that both scans
@@ -200,10 +210,10 @@ the application reads every active subscription.
 
 | Reverse index | Subscriptions | Open and read | Transfer and read |
 | --- | ---: | ---: | ---: |
-| On demand | 1 | 14.38 ms | 3.06 ms |
-| On demand | 8 | 33.93 ms | 5.44 ms |
-| Declared with `:index? true` | 1 | 2.95 ms | 2.50 ms |
-| Declared with `:index? true` | 8 | 23.83 ms | 5.14 ms |
+| On demand | 1 | 11.31 ms | 2.21 ms |
+| On demand | 8 | 26.16 ms | 4.20 ms |
+| Declared with `:index? true` | 1 | 2.19 ms | 1.75 ms |
+| Declared with `:index? true` | 8 | 18.87 ms | 3.76 ms |
 
 With an on-demand index the first reader builds a lookup containing 4,096
 row memberships. Eight plans [share that lookup](re-frame2.md#different-parameters-can-still-share-an-index)
@@ -220,8 +230,8 @@ All teams still have 512 people, so the check verifies the actual IDs.
 ## Browser bundle size
 
 In this [small re-frame2 app](../integration/src/size), the database
-and a fresh query add **17,959 bytes gzipped** to a plain app using maps.
-The database with a live query adds **19,888 bytes gzipped**.
+and a fresh query add **18,160 bytes gzipped** to a plain app using maps.
+The database with a live query adds **20,121 bytes gzipped**.
 
 Each build creates a frame, takes input from the DOM, dispatches edits
 and displays the same qualifying employees. The table gives the total
@@ -232,13 +242,13 @@ depends on the features it already uses and the entry points you call.
 | Application | Raw | gzip 9 | Brotli 11 |
 | --- | ---: | ---: | ---: |
 | Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 482,157 | 137,789 | 113,946 |
-| App with database and live query | 487,799 | 139,718 | 115,598 |
+| App with database and fresh query | 482,100 | 137,990 | 114,111 |
+| App with database and live query | 487,742 | 139,951 | 115,866 |
 
 The standalone playground includes the runtime and demo UI.
-It ships 236,709 bytes of JavaScript, 57,086 bytes
-with gzip 9 and 47,969 bytes with Brotli 11. The offline HTML totals
-257,446 bytes before compression.
+It ships 236,553 bytes of JavaScript, 57,254 bytes
+with gzip 9 and 48,139 bytes with Brotli 11. The offline HTML totals
+257,290 bytes before compression.
 
 Follow the [integration setup](re-frame2.md#try-it), then run
 `npx playwright install chromium` and `npm run size`. The
