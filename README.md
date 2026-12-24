@@ -11,8 +11,9 @@ materialised views.
 * **Novel columnar storage.** Each attribute gets its own [pair of columns](#how-it-works).
   The library uses JavaScript typed arrays, compact string dictionaries and
   optional [WebAssembly SIMD](docs/simd.md).
-* **Fast queries.** Counting 16,384 rows across 16 groups takes a median of
-  **0.5 ms** in our [Chromium benchmark](#performance).
+* **Fast queries.** How many employees are on each team? With 16,384
+  employees across 16 teams, our [Chromium benchmark](#performance)
+  returns all 16 headcounts in a median of **0.5 ms**.
 * **Small codebase and bundle.** The [implementation](docs/design.md#follow-one-edit)
   is about 2,200 lines. In our [sample app](docs/measurements.md#browser-bundle-size),
   the database and a one-off query add **17.5 KiB** of gzipped JavaScript.
@@ -40,27 +41,33 @@ employee 102, in green.
    Bob's row gives us `[102 :name "Bob"]`, `[102 :dept :engineering]`
    and `[102 :salary 95000]`. Look down the V column. It mixes strings,
    keywords and numbers. How can we scan salaries as packed integers?
-3. **Physical storage.** The attribute becomes the table key. All
-   `:salary` facts go together, leaving just E and V in each entry.
-   This is an **EV table**. Within a block, the IDs sit in one array
-   and the salaries in another. Bob's ID and salary occupy the same
-   position in those two arrays.
+3. **Physical storage.** Each attribute is the key to a two-column table.
+   Within each block, two parallel vectors hold the entity IDs (E) and
+   their corresponding values (V). We call this an **EV table** because
+   the choice of table already tells us the attribute (A).
+
+For example, `:salary` selects the salary table. Bob's ID, `102`, is second
+in the ID vector, so his salary, `95000`, is second in the value vector.
 
 Each attribute gets the representation that suits its values. The salary
 column holds integers. The department column holds small codes, with `0`
 standing for `:engineering` here. Names in this block are all distinct,
 so the database stores them directly.
 
-The query can test both conditions without reading a single name.
-Engineering gives us IDs `101` and `102`. The salary threshold gives us
-`101` and `103`. Only `101` appears in both, so we look up one name, Maya.
+**This layout enables vectorised processing.** The query applies
+the same test, `>= 100000`, across the salary vector
+`[120000 95000 105000]`. The first and third values pass, so it takes the
+first and third IDs, `101` and `103`, from the parallel ID vector.
+
+The Engineering filter gives us IDs `101` and `102`. Only `101` appears
+in both results, so we look up just one name, Maya.
 [Follow the query through storage](docs/storage.md#how-the-query-reads-the-columns).
 
 ### What this makes possible
 
-* **Column scans and SIMD.** A `Uint32Array` holds IDs and an `Int32Array`
-  holds salaries. [Enable SIMD](docs/simd.md) for integer comparisons
-  or use the default JavaScript scan.
+* **SIMD.** The default scan uses JavaScript. On longer salary vectors,
+  [optional WebAssembly SIMD](docs/simd.md) can compare four 32-bit
+  integers in one instruction.
 * **Compact strings.** Each block stores repeated spellings once and uses
   1-, 2- or 4-byte codes. A prefix filter can test each distinct label
   once per block. When all strings differ, their positions supply the
@@ -214,7 +221,7 @@ employees. The queries and edits use 16,384 employees across 16 teams.
 | --- | --- | ---: |
 | [Load facts](docs/measurements.md#loading-facts) | 12,288 additions in one transaction | 11.7 ms |
 | [Search team names by prefix](docs/measurements.md#string-searches) | Return 1,024 matching employee IDs | 0.56 ms |
-| [Count people by team](docs/measurements.md#counting-by-value) | Count the members of each of the 16 teams | 0.5 ms |
+| [Count employees by team](docs/measurements.md#counting-by-value) | Return 16 team headcounts for 16,384 employees | 0.5 ms |
 | [Maintain a query](docs/measurements.md#editing-a-batch) | Change 128 salaries in one transaction and update a list filtered by team and salary | 1.2 ms |
 
 These medians cover database work in headless Chromium on an Intel Core

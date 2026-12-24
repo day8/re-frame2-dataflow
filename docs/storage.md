@@ -58,14 +58,19 @@ would let it read them in sequence?
 
 ## 3. A pair of columns for each attribute
 
-**Use A as the key of a table.** Group the triples by attribute and
-order each group by entity ID. Within the `:salary` group, A always means
-`:salary`. That leaves just E and V to store for each fact. The database
-packs them into two parallel arrays per block.
+**Each attribute is the key to a two-column table.** For example,
+`:salary` selects the table containing all salary facts. The attribute
+(A) is implicit in the choice of table, so each entry needs only an
+entity ID (E) and a value (V). That's why we call it an **EV table**.
 
-In the bottom section of the diagram, each horizontal strip is an array.
-The three populated attributes each fit in one block. Every E array is
-a `Uint32Array` containing `[101 102 103]`. Each V array suits its data.
+The database orders each table by entity ID and divides it into blocks.
+Each block contains two parallel vectors. One holds entity IDs and the
+other holds their corresponding values. Each horizontal strip at the
+bottom of the diagram represents one vector.
+
+Here, each populated table fits in one block. In all three tables the ID
+vector is a `Uint32Array` containing `[101 102 103]`. The value vector's
+representation depends on the attribute.
 
 | Table key | What the value column holds | How to read Bob's entry |
 | --- | --- | --- |
@@ -108,12 +113,42 @@ condition, then run the query.
 ;; => #{[101 "Maya"]}
 ```
 
-The department test yields `[101 102]`. The salary test yields `[101 103]`.
-Intersecting the sorted IDs leaves `[101]`. Only then does this query need
-to look up a name. The engine can use this route because the amount is
-discarded after the comparison. Returning the actual pay as well requires
-keeping that value. A [materialised view](queries.md) maintains the result
-across edits.
+### Vectorised processing
+
+Because the salaries form a vector, the database can apply one comparison
+across a whole block without reconstructing individual employee records.
+Follow the matching positions from V to E, counting from zero.
+
+```text
+Position                0       1       2
+Salary vector V    120000   95000  105000
+ID vector E           101     102     103
+
+Positions where V >= 100000    [0 2]
+IDs at those positions         [101 103]
+```
+
+The default JavaScript scan tests one value at a time. With
+[WebAssembly SIMD enabled](simd.md), the same operation can compare four
+32-bit integers at once. Any remaining values use scalar comparisons.
+With just three salaries, all three comparisons are scalar. Try the
+[five-salary example](simd.md#check-the-answer-with-both-settings) to
+see a full group of four and one remaining value.
+
+Ask for just the IDs to check the salary filter. The query returns the
+matches as a set of one-element tuples.
+
+```clojure
+(d/q '[:find ?e :where [?e :salary ?pay] [(>= ?pay 100000)]] staff)
+;; => #{[101] [103]}
+```
+
+The department filter returns another sorted ID vector, `[101 102]`.
+Intersecting it with `[101 103]` leaves `[101]`. Only then does the query
+need to look up a name. The engine can use this route because the query
+discards the amount after testing it. Returning the actual pay as well
+requires keeping that value. A [materialised view](queries.md) maintains
+the result across edits.
 
 ## What if a value is missing or repeated?
 
