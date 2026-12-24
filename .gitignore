@@ -1,0 +1,12 @@
+/.shadow-cljs/
+/.cpcache/
+/.clj-kondo/.cache/
+/.lsp/
+/node_modules/
+/out/
+/target/
+/demo/public/js/
+/integration/.shadow-cljs/
+.DS_Store
+*.log
+*.local.edn

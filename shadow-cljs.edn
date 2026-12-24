@@ -1,0 +1,14 @@
+{:source-paths ["src" "test" "demo/src" "bench"]
+ :dev-http {8097 "demo/public"}
+ :builds
+ {:test {:target :node-test
+         :output-to "out/tests.js"
+         :ns-regexp "-test$"
+         :compiler-options {:warnings-as-errors true}}
+  :demo {:target :browser
+         :output-dir "demo/public/js"
+         :asset-path "./js"
+         :modules {:main {:init-fn playground.core/init}}}
+  :bench {:target :node-script
+          :main bench/main
+          :output-to "out/bench.js"}}}

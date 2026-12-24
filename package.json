@@ -1,0 +1,17 @@
+{
+  "name": "re-frame2-dataflow",
+  "version": "0.1.0-dev",
+  "private": true,
+  "scripts": {
+    "test": "shadow-cljs compile test && node out/tests.js",
+    "test:release": "shadow-cljs release test && node out/tests.js",
+    "demo": "shadow-cljs watch demo",
+    "build": "shadow-cljs release demo",
+    "test:browser": "node scripts/browser.mjs",
+    "bench": "shadow-cljs release bench && node out/bench.js"
+  },
+  "devDependencies": {
+    "playwright": "1.59.1",
+    "shadow-cljs": "3.4.10"
+  }
+}
