@@ -160,26 +160,67 @@
 (def ^:private predicates
   {'= = 'not= not= '< < '> > '<= <= '>= >=})
 
-(defn- select-block [^Block b op k pred typed-int?]
-  (cond
-    typed-int?
-    (let [offsets (simd/select-i32 (.-vs b) op k)]
-      (eduction (map #(row-at b (aget offsets %))) (range (alength offsets))))
-
-    (and (.-dictionary b) (#{'= 'not=} op))
+(defn- matching-offsets [^Block b op k pred typed-int?]
+  (if typed-int?
+    (simd/select-i32 (.-vs b) op k)
     (let [dict (.-dictionary b)
-          code (loop [i 0]
-                 (cond
-                   (= i (alength dict)) -1
-                   (= (aget dict i) k) i
-                   :else (recur (inc i))))]
-      (when-not (and (= op '=) (= code -1))
-        (eduction (filter #(pred (aget (.-vs b) %) code))
-                  (map #(row-at b %)) (range (length b)))))
+          coded? (and dict (#{'= 'not=} op))
+          k (if coded?
+              (loop [i 0]
+                (cond
+                  (= i (alength dict)) -1
+                  (= (aget dict i) k) i
+                  :else (recur (inc i))))
+              k)
+          vs (.-vs b)
+          n (length b)]
+      (if (and coded? (= op '=) (= k -1))
+        (js/Uint32Array. 0)
+        (let [out (js/Uint32Array. n)]
+          (loop [i 0 j 0]
+            (if (= i n)
+              (.subarray out 0 j)
+              (if (pred (if coded? (aget vs i) (value-at b i)) k)
+                (do (aset out j i) (recur (inc i) (inc j)))
+                (recur (inc i) j)))))))))
 
-    :else
-    (eduction (filter #(pred (value-at b %) k))
-              (map #(row-at b %)) (range (length b)))))
+(defn- select-block [b op k pred typed-int?]
+  (let [offsets (matching-offsets b op k pred typed-int?)]
+    (eduction (map #(row-at b (aget offsets %))) (range (alength offsets)))))
+
+(defn select-ids
+  "Return a fresh ascending vector of matching IDs. No pair or binding objects
+   are needed when a filter's only output is entity membership."
+  [table op k]
+  (let [out (js/Uint32Array. (:rows table))
+        pred (get predicates op)
+        int? (and (= :int (:type table)) (number? k))
+        append
+        (fn [used [_ token]]
+          (let [^Block b (block token)
+                es (.-es b)
+                offsets (when op (matching-offsets b op k pred int?))
+                n (if op (alength offsets) (length b))]
+            (loop [i 0 j used last-id 0]
+              (if (= i n)
+                j
+                (let [id (aget es (if op (aget offsets i) i))]
+                  (if (= id last-id)
+                    (recur (inc i) j last-id)
+                    (do (aset out j id) (recur (inc i) (inc j) id))))))))]
+    (.subarray out 0 (reduce append 0 (:blocks table)))))
+
+(defn intersect-ids!
+  "Intersect two ordered unique scratch vectors, reusing the left buffer."
+  [left right]
+  (loop [i 0 j 0 n 0]
+    (if (or (= i (alength left)) (= j (alength right)))
+      (.subarray left 0 n)
+      (let [a (aget left i) b (aget right j)]
+        (cond
+          (< a b) (recur (inc i) j n)
+          (< b a) (recur i (inc j) n)
+          :else (do (aset left n a) (recur (inc i) (inc j) (inc n))))))))
 
 (defn scan
   "Ordered matching rows. Ordering predicates require a numeric column and bound."

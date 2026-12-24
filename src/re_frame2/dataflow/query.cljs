@@ -209,11 +209,60 @@
   (let [matches (keep #(unify terms binding %) (candidates db step (left-key binding)))]
     (if negative? (when (empty? matches) [binding]) matches)))
 
-(defn batch [db {:keys [seed steps projection]}]
+(defn- membership-prefix
+  "Compile independent constraints on a common entity into ordered ID scans.
+   Stop as soon as any other variable has to survive a scan."
+  [db steps seed]
+  (let [entity (first (:terms (first steps)))]
+    (when (and (variable? entity) (not (contains? seed entity)))
+      (loop [i 0 scans []]
+        (let [{:keys [source negative? terms retain]} (get steps i)
+              [e v] terms
+              guard (get steps (inc i))
+              [op x y] (:expr guard)
+              k (resolve-term seed y)
+              typed? (#{:int :long :double :ref} (get-in db [:schema source :type]))
+              scan (when (and (= e entity) (not negative?) (not= e v)
+                              (contains? (:tables db) source))
+                     (cond
+                       (= v '_) [source nil nil]
+                       (or (not (variable? v)) (contains? seed v))
+                       [source '= (resolve-term seed v)]
+                       (and retain (not (some #{v} retain))) [source nil nil]
+                       (and (= x v) (predicates op) (:retain guard)
+                            (not (some #{v} (:retain guard)))
+                            (or (not (variable? y)) (contains? seed y))
+                            (or (#{'= 'not=} op) (and typed? (number? k))))
+                       [source op k]))]
+          (if scan
+            (recur (+ i (if (and (variable? v) (not (contains? seed v)) (second scan)) 2 1))
+                   (conj scans scan))
+            (when (seq scans)
+              {:entity entity :scans scans :tail (subvec steps i)})))))))
+
+(defn- matching-ids [db scans]
+  (reduce
+   (fn [acc [a op k]]
+     (if (and acc (zero? (alength acc)))
+       (reduced acc)
+       (let [ids (storage/select-ids (get-in db [:tables a]) op k)]
+         (if acc (storage/intersect-ids! acc ids) ids))))
+   nil scans))
+
+(defn- run-tail [db seed-rows steps projection]
   (let [db (arrange (assoc db :arrangements {}) steps)
         results (reduce (fn [bs {:keys [kind run] :as step}]
                           (if (= kind :expression)
                             (keep run bs)
                             (mapcat #(extend-row db step %) bs)))
-                        [seed] steps)]
+                        seed-rows steps)]
     (project/batch projection results)))
+
+(defn batch [db {:keys [seed steps projection]}]
+  (if-let [{:keys [entity scans tail]} (membership-prefix db steps seed)]
+    (let [ids (matching-ids db scans)]
+      (if (and (empty? tail) (= [entity] (:terms projection)))
+        (into #{} (map #(vector (aget ids %))) (range (alength ids)))
+        (run-tail db (map #(assoc seed entity (aget ids %)) (range (alength ids)))
+                  tail projection)))
+    (run-tail db [seed] steps projection)))
