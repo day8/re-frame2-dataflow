@@ -13,7 +13,7 @@ incrementally maintained Datalog views.
   This layout enables vectorised processing, with optional
   [WebAssembly SIMD](docs/simd.md) for integer scans.
 * **Fast queries.** How many employees are on each team? With 16,384
-  employees across 16 teams, our [Chromium benchmark](#performance)
+  employees across 16 teams, our [Chromium benchmark](docs/measurements.md#counting-by-value)
   returns all 16 headcounts in a median of **0.5 ms**.
 * **Small codebase and bundle.** The [implementation](docs/design.md#follow-one-edit)
   is about 2,200 lines. In our [sample app](docs/measurements.md#browser-bundle-size),
@@ -184,24 +184,6 @@ branches and string columns.
 
 For a single offline file, run `npm run build` and open
 `out/re-frame2-dataflow.html`. The whole example runs in your browser.
-
-## Performance
-
-The browser benchmark uses a separate synthetic directory. Each employee
-has a team name, a profile path and a salary. The load test uses 4,096
-employees. The queries and edits use 16,384 employees across 16 teams.
-
-| Operation | Workload | Median |
-| --- | --- | ---: |
-| [Load facts](docs/measurements.md#loading-facts) | 12,288 additions in one transaction | 11.7 ms |
-| [Search team names by prefix](docs/measurements.md#string-searches) | Return 1,024 matching employee IDs | 0.56 ms |
-| [Count employees by team](docs/measurements.md#counting-by-value) | Return 16 team headcounts for 16,384 employees | 0.5 ms |
-| [Maintain a query](docs/measurements.md#editing-a-batch) | Change 128 salaries in one transaction and update a list filtered by team and salary | 1.2 ms |
-
-These medians cover database work in headless Chromium on an Intel Core
-Ultra 9 275HX. Rendering and input parsing are outside the timer. The
-[measurement guide](docs/measurements.md) covers live subscriptions,
-SIMD, memory use and how to run the benchmarks.
 
 ## Use it in a project
 
