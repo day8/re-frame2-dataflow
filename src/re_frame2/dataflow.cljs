@@ -143,6 +143,11 @@
   [db attr]
   (storage/table-info (facts/table db attr)))
 
+(defn retained-info
+  "Unique typed buffers and dictionary slots retained by one attribute across snapshots."
+  [dbs attr]
+  (storage/retained-info (map #(facts/table % attr) dbs)))
+
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]
@@ -151,8 +156,8 @@
       reach (assoc :closure source)
       steps (assoc :steps
                    (mapv (fn [step]
-                           (assoc (select-keys step [:source :access :kind :cols :expr
-                                                    :negative? :scan-filter :retain])
+                           (assoc (into {} (filter (comp #{:source :access :kind :cols :expr
+                                                           :negative? :scan-filter :retain} key)) step)
                                   :left-keys (count (:left step))))
                          steps)))))
 

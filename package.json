@@ -8,6 +8,7 @@
     "demo": "shadow-cljs watch demo",
     "build": "shadow-cljs release demo",
     "test:browser": "node scripts/browser.mjs",
+    "bench:browser": "shadow-cljs release perf && node scripts/bench-browser.mjs",
     "test:integration": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js compile smoke && node .shadow-cljs/smoke.js",
     "bench": "shadow-cljs release bench && node out/bench.js"
   },

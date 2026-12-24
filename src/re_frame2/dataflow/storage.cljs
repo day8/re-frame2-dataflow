@@ -106,6 +106,31 @@
   {:type type :rows rows :blocks (count blocks) :block-size block-size
    :bytes bytes :indexed? (some? index)})
 
+(defn retained-info
+  "Count each live typed buffer and dictionary once across these tables.
+   Dictionary entries count slots, not the storage of the strings themselves."
+  [tables]
+  (let [seen (js/WeakSet.)
+        fresh? (fn [x]
+                 (when (and x (not (.has seen x)))
+                   (.add seen x)
+                   true))
+        add-buffer (fn [m a]
+                     (let [buf (.-buffer a)]
+                       (if (fresh? buf)
+                         (-> m (update :bytes + (.-byteLength buf)) (update :buffers inc))
+                         m)))
+        add-block (fn [m _ token]
+                    (if (fresh? token)
+                      (let [^Block b (block token)
+                            dict (.-dictionary b)]
+                        (cond-> (-> m (update :blocks inc)
+                                    (add-buffer (.-es b)) (add-buffer (.-vs b)))
+                          (fresh? dict) (update :dictionary-entries + (alength dict))))
+                      m))]
+    (reduce #(reduce-kv add-block %1 (:blocks %2))
+            {:bytes 0 :buffers 0 :blocks 0 :dictionary-entries 0} tables)))
+
 (defn shared-blocks
   "Count unchanged blocks for diagnostics, without returning mutable buffers."
   [before after]

@@ -1,0 +1,66 @@
+(ns perf
+  "Small, repeatable Chromium workloads. Keep construction and checks out of timed regions."
+  (:require [re-frame2.dataflow :as d]))
+
+(def n 16384)
+(def edits 128)
+(def schema {:team {:type :string} :path {:type :string} :pay {:type :int}})
+(def eligible '[:find ?e :where [?e :team "team/0"] [?e :pay ?p] [(>= ?p 100000)]])
+
+(defn- employee [e]
+  {:db/id e :team (str "team/" (mod e 16)) :path (str "profile/" e)
+   :pay (+ 60000 (mod (* e 7919) 100000))})
+
+(defn- check [expected actual]
+  (when-not (= expected actual)
+    (throw (ex-info "Fixture mismatch" {:expected expected :actual actual}))))
+
+(defn- measure [batch f verify!]
+  (let [run (fn []
+              (let [start (js/performance.now)
+                    out (loop [j 1]
+                          (let [v (f)]
+                            (if (= j batch) v (recur (inc j)))))
+                    ms (- (js/performance.now) start)]
+                (verify! out)
+                (/ ms batch)))]
+    (dotimes [_ 4] (run))
+    (let [samples (sort (repeatedly 15 run))]
+      {:ms (nth samples 7) :batch batch})))
+
+(defn- edit-case [base a replacement]
+  (let [txs (mapv (fn [i]
+                    (let [e (inc (mod (* i 521) n))]
+                      [[:db/add e a (replacement e)]]))
+                  (range edits))
+        apply-all #(reduce d/db-with base txs)
+        snapshots (vec (reductions d/db-with base txs))
+        verify! (fn [db]
+                  (check (d/q eligible db) (d/view db :eligible))
+                  (doseq [[[_ e _ v]] txs]
+                    (check v (get (d/pull db [a] e) a))
+                    (check (get (employee e) a) (get (d/pull base [a] e) a))))]
+    (verify! (peek snapshots))
+    {:initial (d/retained-info [base] a)
+     :history (d/retained-info snapshots a)
+     :edit-batch (measure 1 apply-all verify!)}))
+
+(defn- queries [base tx]
+  (let [search (fn [query pred]
+                 (let [expected (into #{} (keep #(when (pred %) [(:db/id %)])) tx)]
+                   (measure 16 #(d/q query base) #(check expected %))))]
+    {:label (search '[:find ?e :where [?e :team "team/0"]] #(= (:team %) "team/0"))
+     :unique (search '[:find ?e :where [?e :path "profile/7000"]] #(= (:db/id %) 7000))
+     :miss (search '[:find ?e :where [?e :path "absent"]] (constantly false))}))
+
+(defn- run []
+  (let [tx (mapv employee (range 1 (inc n)))
+        base (d/materialise (d/db-with (d/empty-db schema) tx) :eligible eligible)]
+    (clj->js
+     {:rows n :edits edits :queries (queries base tx)
+      :team (edit-case base :team #(str "team/" (mod (inc %) 16)))
+      :path (edit-case base :path #(str "renamed/" %))
+      :pay (edit-case base :pay #(+ 170000 %))})))
+
+(defn init []
+  (aset js/globalThis "measureEV" run))
