@@ -31,7 +31,8 @@ scalar ;; => #{[2] [4] [5]}
 
 Read the return value of `enable!` in the REPL. True means the module
 loaded. False means the same query used the fallback. Matching results
-check correctness. For performance use the [larger benchmark](measurements.md#reproduce-the-benchmark).
+check correctness. The [integer scan benchmark](measurements.md#integer-scans)
+includes copying data into Wasm and constructing the result set.
 
 The switch applies to the current JavaScript realm. Each worker can make
 its own choice. The default is scalar. Changing the switch leaves existing

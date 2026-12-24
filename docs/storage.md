@@ -187,7 +187,7 @@ matching labels can skip the codes entirely. For one matching label, the
 scanner searches the typed array for that code. For several, it tests each
 code against the mask. Matches go straight into the output ID buffer,
 discarding consecutive duplicates when several tags match on one entity.
-The [browser measurements](measurements.md#initial-loads-string-scans-and-maintained-edits)
+The [browser measurements](measurements.md#string-searches)
 separate repeated labels from distinct profile paths.
 
 In a block of unique profile paths, the codes would always be

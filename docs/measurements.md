@@ -1,9 +1,255 @@
-# Checks and measurements
+# Performance and verification
 
-## Check the answers first
+Use the measurements for the kind of work your application does. A search
+box runs fresh queries with changing inputs. A dashboard often keeps one
+query active across many edits. Those two workloads pay for different things.
 
-Run `npm ci` and `npm test`. Use `npm run test:release` for the advanced
-ClojureScript build. Both execute the same assertions. CI runs both plus the
+| Question | Where to look |
+| --- | --- |
+| How quickly can I populate a database? | [Initial load](#loading-facts) |
+| How does the shape of my data affect a scan? | [String searches](#string-searches), [counts](#counting-by-value) and [integer scans](#integer-scans) |
+| Should I maintain a query? | [One edit and a read](#when-to-materialise) and [bulk edits](#editing-a-batch) |
+| Should I declare a reverse index? | [Live subscriptions](#sharing-live-indexes) |
+| What does the client retain or download? | [Undo history](#memory-for-undo) and [bundle size](#browser-bundle-size) |
+| How can I check the answers? | [Automated checks](#check-the-answers) and [longer histories](#repeat-a-longer-branching-history) |
+
+## Run the benchmarks
+
+Start at the repository root with Node and a JDK as described in
+[setup](../README.md#start-here).
+
+```sh
+npm ci
+npx playwright install chromium
+npm run bench:browser
+npm run bench
+node out/bench.js 16384
+```
+
+The browser command runs the [Chromium benchmark](../bench/perf.cljs).
+`npm run bench` compiles the [Node benchmark](../bench/bench.cljs) and
+runs it with 4,096 people. The last command runs it with 16,384.
+The [subscription](#sharing-live-indexes) and [size](#browser-bundle-size)
+commands also need the re-frame2 sources.
+
+**Measurement conditions.** These are local results from optimised
+[af26c98](https://github.com/day8/re-frame2-dataflow/tree/af26c98) on
+25 December 2026, Windows, Intel Core Ultra 9 275HX, Chromium
+147.0.7727.15 and Node 26.13.0. Timings are in milliseconds. Each
+benchmark uses synthetic data and checks its answers outside the timer.
+The timings exclude rendering. Run a representative workload on your
+target devices to account for data distribution, browser scheduling,
+compilation and garbage collection.
+
+## Loading facts
+
+The Chromium benchmark loads 4,096 people with a team name, a unique
+profile path and an integer salary. Each sample starts with an empty
+database and one transaction containing the same 12,288 facts.
+
+| Input to `d/db-with` | Median |
+| --- | ---: |
+| 12,288 `:db/add` operations | 11.7 ms |
+| 4,096 entity maps | 12.6 ms |
+
+This includes validation, staging, packing the columns and publishing the
+snapshot. Input parsing, constructing the transaction and declaring the
+schema happen outside the timer. No index, view or live reader needs
+maintenance here. Appending to populated tables is a different workload.
+See [how to load a batch](values.md#load-an-initial-batch).
+
+**Chromium sampling.** Each operation has four warmups and 15 timed
+samples on one page. Tables report the median per operation. For short
+queries the benchmark divides the sample time by the number of calls,
+16 for string searches and four for a single-team count. Treat small
+differences near the timer resolution with caution.
+
+## String searches
+
+The read and edit benchmarks use 16,384 people, 16 equally frequent
+team labels and 16,384 unique profile paths. Neither string attribute
+has a declared reverse index.
+
+| Fresh query | IDs returned | Chromium median |
+| --- | ---: | ---: |
+| Exact team label | 1,024 | 0.71 ms |
+| Team prefix `"team/0"` | 1,024 | 0.56 ms |
+| Absent substring in team labels | 0 | 0.08 ms |
+| Exact profile path | 1 | 0.11 ms |
+| Profile prefix `"profile/7000"` | 1 | 1.10 ms |
+| Absent profile path | 0 | 0.08 ms |
+
+A team prefix tests just 16 strings per block. If no spelling matches,
+the scan can skip the codes. A profile prefix tests every path, even
+when it returns only one ID. Use equality when you know the full path.
+Read [how the two string layouts work](storage.md#two-kinds-of-string-column).
+
+## Counting by value
+
+| Operation on 16,384 people | Chromium median |
+| --- | ---: |
+| Count the members of one team | 0.18 ms |
+| Count people in each of 16 teams | 0.5 ms |
+| Build a materialised view of the 16 counts | 0.3 ms |
+
+Each of 32 blocks contains all 16 labels. The grouped view counts 16,384
+byte codes and combines 512 block totals by label. It keeps 16 counts of
+1,024 each. This works because each entity and team pair is unique.
+Joins can produce several matches per person. See [aggregate semantics](aggregates.md)
+for when a query needs to track distinct contributions.
+
+## Editing a batch
+
+A maintained query selects IDs from one team with salaries of at least
+100,000. Building that view takes **8.1 ms** in Chromium. Each timing
+below covers all 128 edits, including publishing snapshots and keeping
+the view current. The edits touch all 32 blocks.
+
+| Attribute changed | One transaction | 128 separate transactions |
+| --- | ---: | ---: |
+| Team | 1.8 ms | 2.4 ms |
+| Salary | 1.2 ms | 2.2 ms |
+| Profile path | 1.4 ms | 1.8 ms |
+
+Team and salary edits can affect the answer. Profile paths are independent
+of this view. The benchmark checks every edited value, the unchanged
+parent snapshot and agreement with a fresh query. Both transaction
+patterns produce the same final facts here. Choose a single batch when
+the changes belong together. Use separate transactions when readers
+need each intermediate state.
+
+## Memory for undo
+
+How much data stays reachable if you keep every edit? The browser
+benchmark counts shared buffers once with `d/retained-info`. Each row
+covers only the edited attribute. The three histories retain respectively
+one snapshot, the parent and its batch result, or the parent and all 128
+individual results.
+
+| Attribute | One snapshot, typed bytes | Two snapshots, typed bytes | 129 snapshots, typed bytes | String slots in 129 snapshots |
+| --- | ---: | ---: | ---: | ---: |
+| Team | 81,920 | 98,304 | 147,456 | 512 |
+| Profile path | 65,536 | 65,536 | 65,536 | 81,920 |
+| Salary | 131,072 | 196,608 | 393,216 | 0 |
+
+The profile column illustrates why typed bytes alone can mislead.
+The ID buffer in each block stays shared, and distinct strings need no
+code buffer. Each rename still copies a block of string references.
+The full history retains 81,920 such slots across distinct arrays.
+The team blocks share their dictionaries because these moves preserve
+the set of team labels.
+
+These counts exclude the memory occupied by the text, JavaScript objects,
+indexes and maintained query state. Use a heap profiler to measure the
+whole application. See [storage layout](storage.md#layout) for the
+scope of each counter.
+
+## When to materialise
+
+Use `d/q` for occasional reads. When an application reads the same answer
+on every edit, try [a maintained view](queries.md#compose-views). The
+choice depends on how often you read, how much work a change triggers
+and how long the result needs to live.
+
+In the Node benchmark, one in four people works in Engineering. A salary
+edit moves one engineer across a threshold of 100,000. Each sample
+starts from the same snapshot with a reverse index on department. The
+maintained view is already built when timing starts.
+
+| Operation | Samples | 4,096 median | 16,384 median | 16,384 p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Apply the edit alone | 151 | 0.018 ms | 0.028 ms | 0.081 ms |
+| Apply the edit and read the maintained view | 151 | 0.031 ms | 0.046 ms | 0.076 ms |
+| Apply the edit and run a fresh query | 31 | 1.055 ms | 2.947 ms | 4.200 ms |
+
+Both ways of reading return 614 IDs for the smaller dataset and 2,458
+for the larger one. The benchmark checks the complete answers against
+each other and DataScript JS 1.8.1, then counts the results in each timed
+sample. Each row has four warmups. The p95 column gives the 95th percentile
+for the larger dataset.
+
+Budget separately for building and retaining the view. One edit can
+change thousands of answers in a join. A graph can have quadratically
+many reachable pairs. Try your own distribution of edits and reads,
+including the cost of rebuilding a view when reopening a screen.
+
+## Integer scans
+
+The Node benchmark also asks for IDs with a salary of at least 140,000.
+This independent query scans a signed 32-bit column. Each row has four
+warmups and 31 samples. Time includes constructing the result set.
+
+| Scan | 4,096 median | 16,384 median | 16,384 p95 |
+| --- | ---: | ---: | ---: |
+| Scalar JavaScript | 0.537 ms | 1.593 ms | 2.526 ms |
+| WebAssembly SIMD | 0.361 ms | 1.201 ms | 1.565 ms |
+
+[SIMD is opt-in](simd.md). The scan copies values into Wasm memory and
+compares four lanes at a time. The benchmark checks that both scans
+return the same IDs. The SIMD row appears only when the module loads.
+All other timings here use the default scalar setting.
+
+## Sharing live indexes
+
+With the [re-frame2 integration setup](re-frame2.md#try-it), run
+`npm run bench:subscriptions`. The [benchmark](../integration/src/example/fanout.cljs)
+loads 4,096 people across eight teams. Each subscription asks for the
+IDs of people on a different team. A transaction moves 128 people, then
+the application reads every active subscription.
+
+| Reverse index | Subscriptions | Open and read | Transfer and read |
+| --- | ---: | ---: | ---: |
+| On demand | 1 | 14.38 ms | 3.06 ms |
+| On demand | 8 | 33.93 ms | 5.44 ms |
+| Declared with `:index? true` | 1 | 2.95 ms | 2.50 ms |
+| Declared with `:index? true` | 8 | 23.83 ms | 5.14 ms |
+
+With an on-demand index the first reader builds a lookup containing 4,096
+row memberships. Eight plans [share that lookup](re-frame2.md#different-parameters-can-still-share-an-index)
+and keep eight separate answers. Closing the last subscription releases
+the temporary index. Declare the index if opening latency matters and you
+can afford its load, memory and write costs even with no readers.
+
+These are Node medians over 21 samples following five warmups. Each sample
+uses a fresh frame and a preloaded database. Opening includes the first
+read. Updates include synchronous dispatch and the next read. The timers
+exclude loading the database, checking the results and closing subscriptions.
+All teams still have 512 people, so the check verifies the actual IDs.
+
+## Browser bundle size
+
+In this [small re-frame2 app](../integration/src/size), the database
+and a fresh query add **17,959 bytes gzipped** to a plain app using maps.
+The database with a live query adds **19,888 bytes gzipped**.
+
+Each build creates a frame, takes input from the DOM, dispatches edits
+and displays the same qualifying employees. The table gives the total
+JavaScript bytes under advanced optimisation, excluding source maps
+and HTML. The compiler removes unused code, so the cost in your app
+depends on the features it already uses and the entry points you call.
+
+| Application | Raw | gzip 9 | Brotli 11 |
+| --- | ---: | ---: | ---: |
+| Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
+| App with database and fresh query | 482,157 | 137,789 | 113,946 |
+| App with database and live query | 487,799 | 139,718 | 115,598 |
+
+The standalone playground includes the runtime and demo UI.
+It ships 236,709 bytes of JavaScript, 57,086 bytes
+with gzip 9 and 47,969 bytes with Brotli 11. The offline HTML totals
+257,446 bytes before compression.
+
+Follow the [integration setup](re-frame2.md#try-it), then run
+`npx playwright install chromium` and `npm run size`. The
+[check](../scripts/size.mjs) verifies the initial render and four edits
+in each build offline in Chromium before printing the sizes.
+
+## Check the answers
+
+Run `npm run tutorial` to check the examples in the README and five
+lessons. Run `npm test` for the library tests and `npm run test:release`
+for the advanced ClojureScript build. Both test builds execute the same
+assertions. CI runs all three commands and the
 Chromium interactions in [scripts/browser.mjs](../scripts/browser.mjs).
 
 The checks use several different sources of evidence.
@@ -27,11 +273,17 @@ The checks use several different sources of evidence.
 
 After `npm run test:release`, run the same compiled checks with a longer
 history. The default is 48 transactions per seed. The example below runs
-1,024 per seed for three fixed seeds. In PowerShell, set the environment
-variable in the current process before invoking Node.
+1,024 per seed for three fixed seeds. In a POSIX shell, run
 
 ```sh
 DATAFLOW_HISTORY_STEPS=1024 node out/tests.js
+```
+
+In PowerShell, run
+
+```powershell
+$env:DATAFLOW_HISTORY_STEPS = '1024'
+node out/tests.js
 ```
 
 Every fifth transaction branches from an older snapshot. The reference
@@ -41,328 +293,3 @@ compare each transaction's signed changes, view contents, fresh queries
 and result identity, then read every earlier snapshot again. The history
 deliberately keeps the old states live, so memory consumption grows with
 the step count.
-
-## Reproduce the benchmark
-
-```sh
-npm run bench
-node out/bench.js 16384
-```
-
-Use the optimised build. The [fixture](../bench/bench.cljs) generates two
-attributes for each person. One in four people works in Engineering.
-A single salary edit makes employee 1 cross the threshold. Every sample
-starts at the same parent snapshot. The maintainer already exists before
-timing. Each query returns IDs, and the caller counts the result. Both
-engines' complete answers are checked before timing. Each sample also
-checks its returned count or edit weight.
-
-The reference is DataScript's packaged JavaScript API with string attributes
-and the equivalent query as a string. The ClojureScript library accepts
-keyword attributes and query data. These are end-to-end API costs, including
-any query preparation or result conversion. Neither test updates a UI.
-
-## One local run
-
-Node 26.13.0 on Windows, 24 December 2026, release build
-[070f7e9](https://github.com/day8/re-frame2-dataflow/tree/070f7e9c976e0c58b0d6961b16c50886a954ef81).
-DataScript JS 1.8.1. Four warmups per row. Timings in milliseconds.
-The smaller case returned 614 IDs and the larger case returned 2,458.
-
-| Operation | Samples | 4,096 median | 16,384 median | 16,384 p95 |
-| --- | ---: | ---: | ---: | ---: |
-| Edit base only | 151 | 0.241 | 0.212 | 0.359 |
-| Edit with maintained view and read result | 151 | 0.273 | 0.229 | 0.335 |
-| Edit and run fresh query | 31 | 1.699 | 3.958 | 4.815 |
-| DataScript JS edit and fresh query | 31 | 3.418 | 9.405 | 12.426 |
-| Independent integer filter, scalar | 31 | 0.533 | 1.748 | 2.368 |
-| Independent integer filter, optional SIMD | 31 | 0.422 | 1.208 | 1.581 |
-
-The first two rows show the extra write work for one existing materialisation.
-The third and fourth rows ask both engines for a fresh result. The last two
-measure a separate single-column predicate with result construction. SIMD is
-off for the other rows.
-
-The figures exclude initial table load, view construction, retained memory,
-rendering and startup. This is one synthetic distribution on a development
-machine. The sequences were run in fixed order, and the samples are sensitive
-to JIT, garbage collection and concurrent activity. The results do not establish
-a general speed ranking or browser latency.
-
-## String columns and retained versions in Chromium
-
-`npm run bench:browser` builds the browser fixture and runs it in headless
-Chromium. To compare two releases, save the older `out/perf/main.js` outside
-the build directory and pass its path to the current script.
-
-```sh
-npm run bench:browser -- /path/to/older/main.js
-```
-
-This run compares [3ee6f8a](https://github.com/day8/re-frame2-dataflow/tree/3ee6f8a)
-with [59bc2ff](https://github.com/day8/re-frame2-dataflow/tree/59bc2ff) on
-Windows, Chromium 147.0.7727.15, 24 December 2026. Both release builds
-use 16,384 people, 16 team labels, unique profile paths, integer salaries
-and a maintained view filtered by team and salary. Neither string attribute
-has a reverse index. The two builds took turns going first across five pairs
-of fresh pages in the same browser. Each page discarded four warmups and
-reported the median of 15 samples. The table gives the median of those five
-page medians in milliseconds.
-
-| Work | Earlier | With string and edit changes |
-| --- | ---: | ---: |
-| Find all 1,024 IDs in one team | 1.388 | 0.681 |
-| Find one profile path | 0.869 | 0.075 |
-| Look up an absent path | 0.944 | 0.075 |
-| 128 team changes | 35.0 | 3.1 |
-| 128 path renames | 61.2 | 2.5 |
-| 128 pay changes | 22.5 | 2.5 |
-
-Each query sample times 16 calls and divides by 16. Each edit sample
-applies 128 separate transactions to different people. Team and pay edits
-can affect the view. A path edit leaves it untouched. The fixture validates
-the answer at the end of each sample, including the edited values, the
-original parent and agreement with a fresh query. Initial loading, validation,
-rendering and retained-history accounting are outside the timer.
-
-The newer build also supports literal text tests. Matching the same 1,024
-IDs by team prefix took 1.044 ms. A substring absent from every team took
-0.075 ms. A profile prefix matching one path took 1.256 ms. Each block had
-only 16 team labels to test, but every profile path needed a string test.
-Use exact equality when you know the entire value.
-
-### How much did undo keep alive?
-
-The same edits were applied again, retaining all 129 versions and counting
-unique typed buffers and dictionary slots for the changed attribute.
-
-| Attribute | Typed bytes before → after | Dictionary slots before → after |
-| --- | ---: | ---: |
-| Team | 409,600 → 147,456 | 2,560 → 512 |
-| Profile path | 491,520 → 65,536 | 81,920 → 81,920 |
-| Pay | 655,360 → 393,216 | 0 → 0 |
-
-Profile paths still occupy 81,920 reference slots across the history.
-Each rename copies a block of references. Its ID array stays shared and
-the direct layout has no code array. These figures exclude the text,
-reference sizes, indexes, view state and JavaScript object overhead. They
-cannot establish total heap consumption. See [storage](storage.md#two-kinds-of-string-column).
-
-Timing varies with compilation, machine load and garbage collection.
-These distributions describe one workload. A bulk rewrite, long shared
-prefixes or a change in dictionary width can behave differently.
-
-## Counting by value
-
-The same Chromium fixture compares [fe31fdf](https://github.com/day8/re-frame2-dataflow/tree/fe31fdf)
-with [2110761](https://github.com/day8/re-frame2-dataflow/tree/2110761). This was a separate five-pair
-run with the same page protocol. Each group sample ran once. A membership
-count sample averaged four calls. Timings are milliseconds.
-
-| Operation | Earlier | Column counting |
-| --- | ---: | ---: |
-| Fresh count of people in each of 16 teams | 58.3 | 0.3 |
-| Build that materialised view | 101.5 | 0.3 |
-| Fresh count of members of one team | 1.8 | 0.325 |
-
-The 32 blocks each contain all 16 teams. Building the grouped view reads
-16,384 byte codes, merges 512 block totals by value and retains 16 team
-counts. The earlier generic path built bindings and tracked distinct
-entity and team pairs. Both versions check every team's total against
-1,024. The membership query can now use the length of its ID vector.
-
-This workload favours repeated labels. A unique group per row still needs
-one output tuple per row. The sub-millisecond values are close to the
-browser clock's resolution. Compare the amount of work as well as elapsed
-time. These results say nothing about unrestricted joins or rendering.
-
-## Replacing 128 values in one transaction
-
-The browser fixture also submits the same 128 changes as a single
-transaction. It compares the complete logical snapshot with the result of
-the individual edits before timing. Both use exactly the same IDs and
-values. This workload touches all 32 blocks without changing their entity
-positions, the set of team labels or the uniqueness of profile paths.
-
-Two independent runs of five alternating pairs compared
-[93ae107](https://github.com/day8/re-frame2-dataflow/tree/93ae107) with
-block-level replacement. Each cell gives the two medians in milliseconds.
-
-| Changes in one transaction | Earlier | Block replacements | Typed bytes retained by parent and child, earlier → later |
-| --- | ---: | ---: | ---: |
-| Team labels | 8.6 / 7.3 | 2.2 / 2.1 | 163,840 → 98,304 |
-| Profile paths | 11.3 / 10.4 | 1.8 / 1.6 | 131,072 → 65,536 |
-| Salaries | 6.2 / 6.8 | 1.4 / 1.3 | 262,144 → 196,608 |
-
-Each case saves 65,536 bytes of ID buffers. The team case also shares its
-512 dictionary entries. Both versions retain 32,768 profile string slots.
-The speedup applies to batched replacements. For 128 separate path edits
-the first comparison went from 1.9 to 2.3 ms and the second from 1.9 to
-1.9 ms. Separate team edits took 3.1 / 2.6 ms before and 3.0 / 2.9 ms
-after. These results do not establish an improvement for individual writes.
-
-Use a batch when its changes form one logical transaction. Separate
-transactions publish intermediate states, which can be important to the
-application. The end-state equality check applies to this particular
-fixture. It cannot justify combining arbitrary transactions.
-
-## Sharing live indexes
-
-How much extra work does each panel add when a screen shows eight teams?
-The [subscription benchmark](../integration/src/example/fanout.cljs) loads
-4,096 employees across eight teams. Each subscription asks for the IDs
-of employees on one team. Opening eight panels uses eight distinct arguments.
-The benchmark transfers 128 people in one transaction, then reads every
-active subscription. All teams still have 512 members. Checking the full
-set of IDs catches stale results that a count would miss.
-
-With the [integration setup](re-frame2.md#try-it) installed, run
-`npm run bench:subscriptions` from the project root. The command prints
-the medians of 21 samples after five warmups. Each sample has a fresh
-frame and a preloaded database. Activation includes subscription and the
-first read. The update includes synchronous dispatch and the next read.
-Database construction, answer checks and teardown are outside the timers.
-
-On 25 December 2026, Windows with Node 26.13.0, I ran four pairs of
-advanced builds, alternating which ran first. Both used the same fixture.
-The baseline used the library at [3fab7b2](https://github.com/day8/re-frame2-dataflow/tree/3fab7b2).
-The table reports the median of each build's four run medians in milliseconds.
-
-| Declared reverse index | Subscriptions | Open before | Open after | Update before | Update after |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| No | 1 | 14.33 | 14.14 | 3.08 | 2.97 |
-| No | 8 | 110.86 | 32.89 | 11.00 | 5.79 |
-| Yes | 1 | 3.01 | 2.91 | 2.42 | 2.35 |
-| Yes | 8 | 24.49 | 23.82 | 5.26 | 5.12 |
-
-The largest gain was opening eight views of a column without a declared
-index. A separate identity check on those eight plans found eight index
-objects before and one after, reducing stored row memberships from 32,768
-to 4,096. That counts index entries. It does not measure heap bytes. The
-queries still maintain eight result sets. The
-[integration check](../integration/src/example/lifecycle.cljs) also
-verifies that readers moving to a new column version share the updated
-index and release their references independently.
-
-For a single subscription or a pre-indexed column the differences are
-small relative to run variation. If first-open latency matters and the
-lookup is frequent, try `:index? true`. Measure load time, write cost and
-retained memory as well. A declared index must be kept current even when
-the last panel closes.
-
-## Browser bundle size
-
-How much JavaScript would a re-frame2 application add for one query?
-The [size fixture](../integration/src/size) builds the same small app three
-times under advanced optimisation. Each version creates a frame, takes
-input from the DOM, dispatches edits and displays the same qualifying
-employees. Only storage and query evaluation differ. The reference version
-uses ClojureScript maps. The second uses `d/db-with` and `d/q`. The third
-uses `d/db-with` with `live/adapter` and `live/query`.
-
-These are bytes of JavaScript in the release module, excluding source maps
-and HTML. Measured on Windows with Node 26.13.0 on 25 December 2026.
-
-| Build or difference | Raw | gzip 9 | Brotli 11 |
-| --- | ---: | ---: | ---: |
-| Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 482,157 | 137,789 | 113,946 |
-| App with database and live query | 487,799 | 139,718 | 115,598 |
-| Fresh query less plain app | 58,153 | 17,959 | 14,489 |
-| Live query less plain app | 63,795 | 19,888 | 16,141 |
-| Live query less fresh query | 5,642 | 1,929 | 1,652 |
-
-The differences include code removed by the compiler as well as code it
-adds. They apply to this app and these entry points. An app that already
-uses different parts of ClojureScript or adds other database features will
-have a different result. For comparison, the standalone playground including
-the runtime and demo UI ships 236,709 bytes of JavaScript, 57,086 bytes
-with gzip 9 and 47,969 bytes with Brotli 11. The offline HTML totals
-257,446 bytes before compression.
-
-Follow the [integration setup](re-frame2.md#try-it), then run
-`npx playwright install chromium` and `npm run size`. The
-[check](../scripts/size.mjs) verifies the initial render and four edits
-in each build offline in Chromium before printing the sizes.
-
-## Initial loads, string scans and maintained edits
-
-On 25 December 2026 I compared the [subscription build](https://github.com/day8/re-frame2-dataflow/tree/9da6a90)
-with the [column loader and scan changes](https://github.com/day8/re-frame2-dataflow/tree/3fab7b2). Both used the
-same [browser fixture](../bench/perf.cljs), compiled with advanced
-optimisations. Chromium 147.0.7727.15 on Windows ran five pairs of fresh
-pages, alternating which version ran first. Each number is the median of
-five page medians in milliseconds. A page discards four warmups and takes
-15 samples per operation. These are local synthetic measurements.
-
-| Work | Before (ms) | After (ms) |
-| --- | ---: | ---: |
-| Load 12,288 `:db/add` operations | 79.6 | 13.2 |
-| Load the same facts as 4,096 entity maps | 78.2 | 13.9 |
-| Look up one of 16 team labels | 0.813 | 0.719 |
-| Prefix on repeated team labels | 1.375 | 0.700 |
-| Prefix on distinct profile paths | 1.506 | 1.181 |
-| Exact path lookup | 0.112 | 0.094 |
-| Missing path | 0.087 | 0.069 |
-| Missing substring in team labels | 0.088 | 0.081 |
-| Count members of one team | 0.325 | 0.225 |
-| Group people by team | 0.3 | 0.4 |
-| Build the grouped view | 0.3 | 0.3 |
-| Build the team and salary view | 12.5 | 11.7 |
-| 128 separate team edits with that view | 3.8 | 3.4 |
-| 128 separate salary edits with that view | 3.6 | 3.2 |
-| 128 separate path edits unrelated to the view | 3.1 | 2.6 |
-| 128 team edits in one transaction | 2.8 | 3.0 |
-| 128 salary edits in one transaction | 1.6 | 1.6 |
-| 128 path edits in one transaction | 2.5 | 2.1 |
-
-**Loading.** Each sample starts with an empty database and a prebuilt vector.
-The time includes validation, staging and packing the columns. It excludes
-parsing, creating the input and setting up the schema. There are no existing
-readers, views or reverse indexes in the load fixture. These figures do not
-predict the cost of an append to a populated table. The
-[load tests](../test/re_frame2/dataflow/load_test.cljs) compare against the
-ordinary transaction editor, including out-of-order IDs, repeated values,
-multiple cardinalities, indexes, uniqueness and mixed edits.
-
-**Reads and edits.** The other rows use 16,384 people. String queries time
-16 calls per sample, the single-team count four and other rows one.
-The table reports time per call.
-The prefix on repeated labels matches a single dictionary code in each
-block. The scan writes matching IDs directly. Exact lookups and missing
-strings take only a small fraction of a millisecond here. The fresh grouped
-query took one 0.1 ms timer step longer and building the grouped view was
-unchanged. The single batch of 128 team edits was 0.2 ms slower in this
-comparison. Small differences varied across runs. There is no evidence here
-for a general improvement to grouping or batched edits.
-
-Edits include publishing the database and maintaining the view. Correctness
-checks and fresh queries run outside the timer. No screen renders during
-these measurements. The timings include base write improvements, so they
-cannot isolate savings from skipping idle join stages. The
-[maintenance checks](../test/re_frame2/dataflow/flow_perf_test.cljs)
-separately verify plan reuse and the propagation of a change to a later input.
-
-To repeat the comparison, use the same `bench/perf.cljs` in both builds.
-From a checkout of `3fab7b2`, use a POSIX shell to put the older source in
-an unused directory under the ignored `out` directory.
-
-```sh
-npm ci
-npx playwright install chromium
-mkdir -p out/ref
-git archive 9da6a90 src | tar -x -C out/ref
-printf '%s\n' '{:source-paths ["src" "../../bench"] :builds {:perf {:target :browser :output-dir "../baseline" :asset-path "./" :modules {:main {:init-fn perf/init}}}}}' > out/ref/shadow-cljs.edn
-(cd out/ref && node ../../node_modules/shadow-cljs/cli/runner.js release perf)
-npm run bench:browser -- out/baseline/main.js
-```
-
-## When to materialise
-
-Use a fresh query for occasional reads, especially when arguments vary.
-A view pays for its indexes on creation, then pays maintenance on every
-relevant edit. Compare the cost of building it and maintaining it across a
-representative editing session with running fresh queries at the actual read
-frequency. Include memory for live branches. A large fan-out join can change
-many answers from one fact. A graph can have a quadratic number of reachable
-pairs. Incrementality cannot eliminate those output costs.

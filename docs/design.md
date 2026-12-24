@@ -1,8 +1,9 @@
 # Design contract
 
-The library answers one question. Can a browser application retain its old
-database values, keep its joins and aggregates up to date, and still scan a
-numeric column with contiguous memory?
+Each database value is an immutable snapshot. A transaction shares
+unchanged column blocks with its parent and updates the joins and
+aggregates that depend on the edited facts. A numeric scan reads a
+contiguous typed array in each block.
 
 The [columnar EAV walkthrough](storage.md) shows how ten facts become
 four typed tables and how a query joins them by entity ID.
@@ -81,8 +82,8 @@ also exercise reversals of this distinction through `:with`.
   sharing. For an application with a dedicated worker, keep the database
   there and pass edits and small results across the boundary.
 
-See the [paired Chromium measurements](measurements.md#string-columns-and-retained-versions-in-chromium)
-for the quantities these choices affect.
+The [Chromium measurements](measurements.md#memory-for-undo) show how
+many buffers and dictionary entries a history of 128 edits retains.
 
 ## Ownership of live work
 
@@ -123,12 +124,11 @@ reports at write time.
 
 ## Scope
 
-The first target is a single JavaScript execution context. Persistent state
-handles branching. Signed batches drive incremental work within a transaction.
-A full distributed progress protocol and an ever-growing event log would solve
-different problems.
+Transactions run synchronously in one JavaScript realm. Applications own
+the snapshots they keep for branching and undo. The database keeps no
+event log and has no protocol for coordinating distributed updates.
 
 The design draws on [DataScript](https://github.com/tonsky/datascript) for
 database values and [differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
-for signed changes. Compatibility with the entire DataScript API is outside
-the initial scope.
+for signed changes. The [DataScript guide](datascript.md) describes the
+query subset and the differences in transaction and pull semantics.

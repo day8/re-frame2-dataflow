@@ -2,10 +2,19 @@
 
 [![Tests](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml/badge.svg)](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml)
 
-An experimental, immutable database for ClojureScript with a **novel columnar
-implementation of entity–attribute–value (EAV)**. It combines typed columns,
-compact string dictionaries, optional WebAssembly SIMD and incrementally
-maintained Datalog queries. Use it on its own or in re-frame2.
+**re-frame2-dataflow** is an in-memory database for ClojureScript. Write a
+Datalog query once and keep its answer up to date as people edit the data.
+Each database is an immutable value you can save, undo or branch.
+
+Its **novel columnar implementation of entity–attribute–value (EAV)**
+combines typed columns, compact string dictionaries and optional
+WebAssembly SIMD. Use it on its own or in re-frame2.
+
+| What you need | What to use |
+| --- | --- |
+| An answer for one snapshot | Run [`d/q`](docs/queries.md) directly. |
+| A list that stays current while a panel is open | Register [`live/query`](docs/re-frame2.md). The last unsubscribe releases the query. |
+| A calculation shared by other queries | Name it with [`d/materialise`](docs/queries.md#compose-views) and read it with `d/view`. |
 
 ## How it works
 
@@ -30,9 +39,9 @@ Salary        │ 85000 │ 95000 │ 120000 │
   1-, 2- or 4-byte codes. A prefix filter can test each distinct label
   once per block. When all strings differ, their positions supply the
   codes and the [code buffer disappears](docs/storage.md#two-kinds-of-string-column).
-* **Database as a value.** An edit replaces affected blocks. Old and new
-  snapshots [share unchanged data](docs/values.md). Undo a change by
-  selecting the earlier snapshot, or edit it to create a new branch.
+* **Structural sharing.** An edit replaces affected blocks. Snapshots
+  [share unchanged data](docs/values.md), so keeping an undo history
+  doesn't require copying the whole database on each edit.
 * **Incremental queries.** Joins and aggregates can [maintain their
   answers](docs/queries.md#compose-views) from additions and retractions.
   Opposing changes can cancel before reaching later stages. An unchanged
@@ -45,20 +54,19 @@ Salary        │ 85000 │ 95000 │ 120000 │
 
 ## Performance
 
-The largest measured gains came from loading facts in one batch and
-sharing indexes across subscriptions. Each row compares the same
-workload before and after the named change.
+How much work fits into a browser interaction? Here are median times for
+four operations in headless Chromium on an Intel Core Ultra 9 275HX.
 
-| Operation | Optimisation | Before | After |
-| --- | --- | ---: | ---: |
-| [Load 12,288 facts](docs/measurements.md#initial-loads-string-scans-and-maintained-edits) | Build columns directly | 79.6 ms | **13.2 ms** |
-| [Find a team by prefix among 16,384 people](docs/measurements.md#initial-loads-string-scans-and-maintained-edits) | Scan dictionary codes | 1.38 ms | **0.70 ms** |
-| [Open eight team subscriptions over 4,096 people](docs/measurements.md#sharing-live-indexes) | Share the lookup index | 110.86 ms | **32.89 ms** |
+| Operation | Workload | Median |
+| --- | --- | ---: |
+| [Load facts](docs/measurements.md#loading-facts) | 12,288 additions in one transaction | 11.7 ms |
+| [Search team names by prefix](docs/measurements.md#string-searches) | Return 1,024 matching IDs among 16,384 people | 0.56 ms |
+| [Count people by team](docs/measurements.md#counting-by-value) | Group 16,384 people into 16 teams | 0.5 ms |
+| [Maintain a query](docs/measurements.md#editing-a-batch) | Change 128 salaries in one transaction and update a team and salary view | 1.2 ms |
 
-These are local medians on synthetic data. The first two used Chromium
-and the third used Node. The improvements depend on the data and query.
-For example, the shared index helps most when several queries need it.
-[Reproduce the measurements](docs/measurements.md) before sizing your app.
+These synthetic workloads measure database work only. Rendering and input
+parsing are outside the timer. The [measurement guide](docs/measurements.md)
+covers live subscriptions, SIMD, memory use and how to run the benchmarks.
 
 ## Start here
 
@@ -158,10 +166,9 @@ Check the new list and the one you left behind.
 Holding on to `db1` is enough to undo the transfer. A long history retains
 the changed blocks, indexes and results of each version.
 
-**Which API should I use?** Use `d/q` for a one-off answer. For a screen,
-[register a live query](docs/re-frame2.md) to share its result and release it
-on the final unsubscribe. Use `d/materialise` for a named result that belongs
-in snapshots and can feed other queries.
+If you need the list only while a screen is visible,
+[subscribe to a salary query in re-frame2](docs/re-frame2.md). The
+subscription owns the query and leaves your snapshots alone.
 
 ## Run the playground
 

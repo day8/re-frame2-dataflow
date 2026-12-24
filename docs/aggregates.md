@@ -169,7 +169,7 @@ This shortcut covers the value alone or the value with `count` or
 sum can need individual bindings. In a fresh ID-only scan, the number of
 distinct matching IDs is also already known after intersection. A
 `:with` clause that keeps additional values prevents that shortcut.
-See [measurements](measurements.md#counting-by-value).
+See [how much work it takes to count 16,384 people by team](measurements.md#counting-by-value).
 
 ## Numeric behaviour
 
