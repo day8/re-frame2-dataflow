@@ -2,40 +2,32 @@
 
 [![Tests](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml/badge.svg)](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml)
 
-**re-frame2-dataflow** is an immutable, in-memory database for ClojureScript.
-Write a Datalog query once and keep the answer up to date as the data
-changes. Every snapshot is a value you can keep, return to or branch from.
+**re-frame2-dataflow** is a ClojureScript library that provides an immutable,
+in-memory entity–attribute–value (EAV) database with Datalog queries and
+materialised views.
 
-At its heart is a **novel columnar implementation of the entity–attribute–value
-(EAV) model** built for modern browsers. Each attribute has its own
-[pair of columns](#how-it-works). JavaScript typed arrays hold numeric
-values directly and compact dictionary codes stand in for repeated
-strings. Optional WebAssembly SIMD lets a numeric filter check four
-integers at a time.
+## What's interesting?
 
-* **Small download.** In our [sample re-frame2 app](docs/measurements.md#browser-bundle-size),
-  the database adds **17.5 KiB** gzipped with a one-off query or **19.4 KiB**
-  with a live subscription.
-* **Fast reads and edits.** In a [Chromium benchmark](#performance),
-  grouping 16,384 rows and counting the rows in each group takes **0.5 ms**
-  at the median. Updating 128 values in one transaction while maintaining
-  a filtered view takes **1.2 ms**.
-* **A codebase you can follow.** The core needs only ClojureScript. The
-  implementation spans about 2,200 handwritten lines, including the SIMD
-  kernel. [Trace one edit through the source](docs/design.md#follow-one-edit)
-  to see where the database can stop work when the answer stays the same.
-
-Use it [on its own](#start-here) to query a database value, or
-[with re-frame2](docs/re-frame2.md) to keep a query active while a screen
-is open. The last unsubscribe releases the query.
+* **Novel columnar storage.** Each attribute gets its own [pair of columns](#how-it-works).
+  The library uses JavaScript typed arrays, compact string dictionaries and
+  optional [WebAssembly SIMD](docs/simd.md).
+* **Fast queries.** Counting 16,384 rows across 16 groups takes a median of
+  **0.5 ms** in our [Chromium benchmark](#performance).
+* **Small codebase and bundle.** The [implementation](docs/design.md#follow-one-edit)
+  is about 2,200 lines. In our [sample app](docs/measurements.md#browser-bundle-size),
+  the database and a one-off query add **17.5 KiB** of gzipped JavaScript.
+* **Incremental updates.** The library uses ideas from [differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
+  to keep materialised views up to date as facts are added or retracted.
+* **Standalone or with re-frame2.** [Query a snapshot directly](#start-here)
+  or [keep a query active while a screen is open](docs/re-frame2.md).
 
 **[Documentation and tutorials](docs/README.md)**
 
 ## How it works
 
-Imagine you're building an employee directory. One panel lists the IDs
-and names of **engineers earning at least $100,000**. It needs to stay
-current when someone changes department or gets a raise.
+Imagine you're building an employee directory. One panel in your UI lists
+the IDs and names of **engineers earning at least $100,000**. The list
+needs to stay current when someone changes departments or gets a raise.
 
 The diagram shows the **same nine facts in three ways**. Follow Bob,
 employee 102, in green.
@@ -155,10 +147,13 @@ Try `:name` to see how the same IDs connect the two tables.
 ```
 
 The quote keeps the query as data. The repeated `?e` joins facts about one
-employee. `:where` sets the conditions and `:find` chooses the output
+employee. `:where` sets the conditions and `:find` selects the output
 columns. Maya is the only employee who meets both conditions.
 
 ### 3. Keep the answer up to date
+
+`d/materialise` runs the query and gives the view a name, `:seniors`.
+Each call to `d/db-with` returns a new snapshot with the view up to date.
 
 ```clojure
 (def db0 (d/materialise db :seniors seniors))
@@ -180,7 +175,7 @@ from scratch to verify the answer.
 
 ### 4. Try another future
 
-What if Bob changed department after his first raise? Start again at `db1`.
+What if Bob moved to Sales after his first raise? Start again at `db1`.
 Check the new list and the one you left behind.
 
 ```clojure
@@ -212,9 +207,8 @@ For a single offline file, run `npm run build` and open
 ## Performance
 
 The browser benchmark uses a separate synthetic directory. Each employee
-has three attributes, a team name, a profile path and a salary. The load
-test uses 4,096 employees. The queries and edits use 16,384 employees
-across 16 teams.
+has a team name, a profile path and a salary. The load test uses 4,096
+employees. The queries and edits use 16,384 employees across 16 teams.
 
 | Operation | Workload | Median |
 | --- | --- | ---: |
@@ -246,10 +240,10 @@ to transitive closure. Execution is synchronous in one JavaScript realm.
 The database has no server, background thread, persistent log or automatic
 history retention. Large updates and joins can block a browser's main thread.
 
-The project draws on [DataScript](https://github.com/tonsky/datascript) and
-[differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/).
-DataScript is a development dependency used to cross-check the overlapping
-query semantics. See [Coming from DataScript](docs/datascript.md) before porting.
+Like [DataScript](https://github.com/tonsky/datascript), this library treats
+the database as an immutable value. The test suite uses DataScript to
+cross-check queries that both libraries support.
+See [Coming from DataScript](docs/datascript.md) before porting an application.
 
 ## Checks
 
