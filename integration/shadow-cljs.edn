@@ -5,4 +5,22 @@
           :output-to ".shadow-cljs/smoke.js"
           :js-options {:js-provider :shadow
                        :js-package-dirs ["../node_modules"]}
-          :main example.smoke/main}}}
+          :main example.smoke/main}
+  :size-base
+  {:target :browser
+   :output-dir ".shadow-cljs/size/base"
+   :js-options {:js-provider :shadow :js-package-dirs ["../node_modules"]}
+   :compiler-options {:optimizations :advanced}
+   :modules {:main {:init-fn size.base/init}}}
+  :size-query
+  {:target :browser
+   :output-dir ".shadow-cljs/size/query"
+   :js-options {:js-provider :shadow :js-package-dirs ["../node_modules"]}
+   :compiler-options {:optimizations :advanced}
+   :modules {:main {:init-fn size.query/init}}}
+  :size-live
+  {:target :browser
+   :output-dir ".shadow-cljs/size/live"
+   :js-options {:js-provider :shadow :js-package-dirs ["../node_modules"]}
+   :compiler-options {:optimizations :advanced}
+   :modules {:main {:init-fn size.live/init}}}}}

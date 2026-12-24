@@ -1,12 +1,10 @@
 (ns example.smoke
-  (:require [example.team :as team]
+  (:require [example.lifecycle :as lifecycle :refer [check]]
+            [example.team :as team]
             [re-frame.core :as rf]
             [re-frame.substrate.plain-atom :as plain]
-            [re-frame2.dataflow :as d]))
-
-(defn- check [ok message]
-  (when-not ok
-    (throw (ex-info message {}))))
+            [re-frame2.dataflow :as d]
+            [re-frame2.dataflow.live :as live]))
 
 (defn- exercise! [frame]
   (let [opts     {:frame frame}
@@ -27,8 +25,8 @@
           (check (= 2 @total) "Wrong count")
           (pay! 110000)
           (check (= 110000 (:salary (d/pull (snapshot) [:salary] 101))) "Pay did not change")
-          (check (identical? both (d/view (snapshot) :seniors)) "Database should reuse the result")
           (check (identical? both @members) "Unchanged rows should keep identity")
+          (check (= 2 (:advances (live/status members))) "Expected two incremental advances")
           (let [raised (snapshot)]
             (pay! 110000)
             (check (identical? raised (snapshot)) "Duplicate edit should reuse the snapshot")
@@ -56,16 +54,13 @@
                   (check (identical? previous @members) "Result identity changed"))))
             (check (= 99000 (:salary (d/pull initial [:salary] 101))) "Parent snapshot changed")
             (check (= 110000 (:salary (d/pull raised [:salary] 101))) "Sibling salary changed")
-            (check (identical? both (d/view raised :seniors)) "Sibling view changed"))))
+            (check (= both (d/q team/seniors raised)) "Sibling view changed"))))
       (finally
         (rf/unsubscribe total)
         (rf/unsubscribe members)))))
 
 (defn main []
-  (rf/init! plain/adapter)
-  (let [frame (rf/make-frame {:initial-events [[::team/start]]})]
-    (try
-      (exercise! frame)
-      (println "PASS re-frame2 subscriptions, snapshot identity, undo, branching and failed transactions")
-      (finally
-        (rf/destroy-frame! frame)))))
+  (rf/init! (live/adapter plain/adapter))
+  (lifecycle/with-team! exercise!)
+  (lifecycle/run-checks!)
+  (println "PASS re-frame2 subscriptions, snapshot identity, undo, branching, failed transactions and lifecycle"))

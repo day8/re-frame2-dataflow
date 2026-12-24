@@ -97,3 +97,11 @@
   (if (:histogram plan)
     (histogram/advance before after plan changes)
     (join-pipeline before after plan changes)))
+
+(defn prepare
+  "Compile and seed one query against this snapshot, with its right-side indexes."
+  [db query inputs]
+  (let [plan (q/compile-query db query inputs)
+        prepared (q/arrange db (:steps plan))
+        [loaded] (advance nil prepared plan {})]
+    [prepared loaded]))

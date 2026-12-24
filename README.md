@@ -8,8 +8,9 @@ from any snapshot. When the answer stays the same, so does its object identity.
 
 New to the layout? [Follow ten EAV facts into four typed EV tables](docs/storage.md).
 
-The library works on its own. A [re-frame2 example](docs/re-frame2.md) uses the
-same API inside event handlers and subscriptions.
+Use `d/q` for a one-off read. In re-frame2, [register a live query](docs/re-frame2.md)
+to share a result while a screen is open and release it on the last unsubscribe.
+For a view that belongs to the database itself, use `d/materialise` as below.
 
 ## Give Bob two raises
 
@@ -102,6 +103,7 @@ and the work it adds to writes.
 | Count people correctly or maintain payroll | [Aggregates](docs/aggregates.md) |
 | Maintain a graph through insertions and deletions | [Reachability](docs/recursion.md) |
 | Integrate with a real re-frame2 frame | [Events, subscriptions and undo](docs/re-frame2.md) |
+| Port a DataScript application | [API overlap, differences and tests](docs/datascript.md) |
 | Understand memory use and sharing | [Storage](docs/storage.md) and [optional SIMD](docs/simd.md) |
 | Review correctness and performance | [Design contract](docs/design.md) and [measurements](docs/measurements.md) |
 
@@ -116,7 +118,7 @@ history retention. Large updates and joins can block a browser's main thread.
 The project draws on [DataScript](https://github.com/tonsky/datascript) and
 [differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/).
 DataScript is a development dependency used to cross-check the overlapping
-query semantics. There is no drop-in API compatibility claim.
+query semantics. See [Coming from DataScript](docs/datascript.md) before porting.
 
 ## Checks
 

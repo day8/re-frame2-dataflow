@@ -5,7 +5,8 @@
             [re-frame2.dataflow.facts :as facts]
             [re-frame2.dataflow.flow :as flow]
             [re-frame2.dataflow.query :as query]
-            [re-frame2.dataflow.storage :as storage]))
+            [re-frame2.dataflow.storage :as storage]
+            [re-frame2.dataflow.transition :as transition]))
 
 (defn empty-db
   "Create a snapshot. Each keyword in schema declares one typed EV table."
@@ -60,9 +61,7 @@
 
 (defn- register [db k spec query inputs]
   (check-name db k)
-  (let [plan (query/compile-query db query inputs)
-        prepared (query/arrange db (:steps plan))
-        [loaded] (flow/advance nil prepared plan {})]
+  (let [[prepared loaded] (flow/prepare db query inputs)]
     (install prepared k spec (assoc loaded :query query :inputs (vec inputs))
              (get-in loaded [:projection :result]))))
 
@@ -130,6 +129,8 @@
         report (reduce (partial step-plan db)
                        {:db next-db :changes delta :view-changes {} :updates delta :work {}}
                        (when (seq delta) (:order db)))]
+    (when (seq delta)
+      (transition/record! db (:db report) (:updates report)))
     {:db-before db :db-after (:db report) :changes (:changes report)
      :view-changes (:view-changes report) :work (:work report)}))
 

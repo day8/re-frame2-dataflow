@@ -4,6 +4,10 @@ The [first example](../README.md#give-bob-two-raises) uses one query in two
 ways. `(d/q seniors db)` answers it now. `(d/materialise db :seniors seniors)`
 returns a database that keeps the answer current as you edit it.
 
+For a UI result that should disappear when its final subscriber leaves,
+use [`live/query` in a re-frame2 subscription](re-frame2.md). The query
+syntax is the same. You can leave the database free of UI-specific views.
+
 ## Read the query from top to bottom
 
 ```clojure

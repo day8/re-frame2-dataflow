@@ -112,8 +112,13 @@ safe integer range.
 ## Count people by label
 
 ```clojure
+(def db
+  (d/db-with (d/empty-db {:office {:type :string :many? true}})
+             [{:db/id 1 :office ["Perth" "Sydney"]}
+              {:db/id 2 :office ["Perth"]}]))
 (def by-city '[:find ?city (count ?e) :where [?e :office ?city]])
 (def tracked (d/materialise db :offices by-city))
+(d/view tracked :offices) ;; => #{["Perth" 2] ["Sydney" 1]}
 (d/explain tracked :offices)
 ;; The :value-counts entry reports the source attribute and number of groups.
 ```

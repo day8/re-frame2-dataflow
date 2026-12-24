@@ -52,3 +52,19 @@
                              [(if (< (mod i 5) 3) :db/retract :db/add) e :tag "oncall"]
                              [:db/add e :tag (str "skill-" (mod i 7))]])))
             root (range 64))))
+
+(deftest migration-boundaries
+  ;; Pin differences that can silently change the shape of a UI value.
+  (let [tx [[:db/add 1 :team "Engineering"] [:db/add 1 :mentor 2]]
+        db (d/db-with (d/empty-db schema) tx)
+        other (ref/db_with (ref/empty_db #js {"mentor" #js {":db/valueType" ":db.type/ref"}})
+                           (reference-tx tx))
+        read-ref (fn [pattern id] (js->clj (ref/pull other pattern id)))]
+    (is (= {"team" "Engineering"} (read-ref "[\"team\"]" 1)))
+    (is (= {:db/id 1 :team "Engineering"} (d/pull db [:team] 1)))
+    (is (= {"mentor" {":db/id" 2}} (read-ref "[\"mentor\"]" 1)))
+    (is (= {:db/id 1 :mentor 2} (d/pull db [:mentor] 1)))
+    (is (= {":db/id" 77} (read-ref "[*]" 77)))
+    (is (nil? (d/pull db '[*] 77)))
+    (is (empty? (ref-query '[:find ?e :where [?e "absent" _]] other)))
+    (is (thrown? js/Error (d/q '[:find ?e :where [?e :absent _]] db)))))
