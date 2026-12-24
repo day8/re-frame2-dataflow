@@ -43,7 +43,7 @@
 (defn- dictionary-column [rows start n]
   (let [dict (array)
         codes (loop [i 0 m (transient {})]
-                (if (= i n)
+                (if (== i n)
                   (persistent! m)
                   (let [v (nth (aget rows (+ start i)) 1)]
                     (recur (inc i)
@@ -98,20 +98,20 @@
       (let [cut (+ start (min capacity (js/Math.ceil (/ remaining 2))))
             e (nth (aget rows cut) 0)
             first-e (loop [i cut]
-                      (if (and (> i start) (= e (nth (aget rows (dec i)) 0)))
+                      (if (and (> i start) (== e (nth (aget rows (dec i)) 0)))
                         (recur (dec i))
                         i))]
         (if (> first-e start)
           first-e
           (loop [i (inc cut)]
-            (if (and (< i n) (= e (nth (aget rows i) 0)))
+            (if (and (< i n) (== e (nth (aget rows i) 0)))
               (recur (inc i))
               i)))))))
 
 (defn- pack [table rows]
   (.sort rows (fn [x y] (- (nth x 0) (nth y 0))))
   (loop [t table i 0]
-    (if (= i (alength rows))
+    (if (== i (alength rows))
       t
       (let [end (end-of-block rows i (:block-size t))]
         (recur (add-block t rows i end) end)))))
@@ -163,7 +163,8 @@
              0 (:blocks before)))
 
 (defn- floor-entry [blocks e]
-  (first (rsubseq blocks <= e)))
+  ;; ISorted's descending cursor starts at e or its immediate predecessor.
+  (first (-sorted-seq-from blocks e false)))
 
 (defn- lower-bound [es e]
   (loop [lo 0 hi (alength es)]
@@ -181,7 +182,7 @@
     (let [^Block b (block token)
           es (.-es b)]
       (loop [i (lower-bound es e) result #{}]
-        (if (and (< i (alength es)) (= (aget es i) e))
+        (if (and (< i (alength es)) (== (aget es i) e))
           (recur (inc i) (conj result (value-at b i)))
           result)))
     #{}))
@@ -193,7 +194,7 @@
     (let [^Block b (block token)
           es (.-es b)
           i (lower-bound es e)]
-      (when (and (< i (alength es)) (= e (aget es i))) (value-at b i)))))
+      (when (and (< i (alength es)) (== e (aget es i))) (value-at b i)))))
 
 (defn string-block
   "Inspect the block containing this entity. Copy into persistent values so
@@ -204,7 +205,7 @@
   (when-let [[_ token] (floor-entry blocks e)]
     (let [^Block b (block token)
           es (.-es b)]
-      (when (= e (aget es (lower-bound es e)))
+      (when (== e (aget es (lower-bound es e)))
         {:entities (vec (array-seq es))
          :strings (vec (array-seq (.-dictionary b)))
          :codes (when-some [vs (.-vs b)] (vec (array-seq vs)))}))))
@@ -232,26 +233,27 @@
 (defn- add-count! [counts v n]
   (assoc! counts v (+ n (get counts v 0))))
 
+(defn- merge-bins! [m dict bins]
+  ;; Codes are local to a block. Decode only occupied bins, once per value.
+  (loop [i 0 m m]
+    (if (== i (alength bins))
+      m
+      (let [n (aget bins i)]
+        (recur (inc i) (if (zero? n) m (add-count! m (aget dict i) n)))))))
+
 (defn- count-block! [m ^Block b]
   (let [dict (.-dictionary b)
         vs (.-vs b)
         n (length b)]
     (if (and dict vs)
-      ;; Each block numbers its own values. Count at those local numbers,
-      ;; then merge by the actual values once per occupied slot.
       (let [bins (js/Uint32Array. (alength dict))]
         (dotimes [i n]
           (let [code (aget vs i)]
             (aset bins code (inc (aget bins code)))))
-        (loop [i 0 m m]
-          (if (= i (alength bins))
-            m
-            (let [frequency (aget bins i)]
-              (recur (inc i) (if (zero? frequency) m
-                                 (add-count! m (aget dict i) frequency)))))))
+        (merge-bins! m dict bins))
       (let [values (or vs dict)]
         (loop [i 0 m m]
-          (if (= i n) m
+          (if (== i n) m
               (recur (inc i) (add-count! m (aget values i) 1))))))))
 
 (defn value-counts
@@ -263,10 +265,40 @@
      (reduce-kv (fn [m v ids] (assoc! m v (count ids))) (transient {}) index)
      (reduce-kv (fn [m _ token] (count-block! m (block token))) (transient {}) blocks))))
 
+(defn- count-selected-block! [m ^Block b ids start]
+  ;; Hold a matching ID until every value for that entity has contributed.
+  (let [es (.-es b) vs (.-vs b) dict (.-dictionary b)
+        values (or vs dict)
+        bins (when (and dict vs) (js/Uint32Array. (alength dict)))
+        n (length b) end (alength ids)]
+    (loop [i 0 j start m m]
+      (if (or (== i n) (== j end))
+        [(if bins (merge-bins! m dict bins) m) j]
+        (let [e (aget es i) id (aget ids j)]
+          (cond
+            (< e id) (recur (inc i) j m)
+            (> e id) (recur i (inc j) m)
+            :else
+            (let [v (aget values i)]
+              (if bins
+                (do (aset bins v (inc (aget bins v))) (recur (inc i) j m))
+                (recur (inc i) j (add-count! m v 1))))))))))
+
+(defn selected-counts
+  "Count values for ascending, distinct IDs. Skip blocks outside the selection."
+  [{:keys [blocks]} ids]
+  (let [step (fn [[m j :as state] _ token]
+               (let [^Block b (block token)]
+                 (cond
+                   (== j (alength ids)) (reduced state)
+                   (< (aget (.-es b) (dec (length b))) (aget ids j)) state
+                   :else (count-selected-block! m b ids j))))]
+    (persistent! (first (reduce-kv step [(transient {}) 0] blocks)))))
+
 (defn- offsets-where [n hit?]
   (let [out (js/Uint32Array. n)]
     (loop [i 0 j 0]
-      (if (= i n)
+      (if (== i n)
         (.subarray out 0 j)
         (if (hit? i)
           (do (aset out j i) (recur (inc i) (inc j)))
@@ -279,7 +311,7 @@
     (.indexOf dict x)
     (loop [i 0]
       (cond
-        (= i (alength dict)) -1
+        (== i (alength dict)) -1
         (= (aget dict i) x) i
         :else (recur (inc i))))))
 
@@ -287,7 +319,7 @@
   ;; No E vector means the caller needs row offsets. For membership, emit a
   ;; run's E only once, even when several values satisfy the predicate.
   (let [x (if es (aget es i) i)]
-    (if (and es (pos? j) (= x (aget out (dec j))))
+    (if (and es (pos? j) (== x (aget out (dec j))))
       j
       (do (aset out j x) (inc j)))))
 
@@ -296,18 +328,18 @@
     (neg? code) j
     (nil? vs) (emit! out j es code)
     :else (loop [i (.indexOf vs code) j j]
-            (if (= -1 i) j
+            (if (== -1 i) j
                 (recur (.indexOf vs code (inc i)) (emit! out j es i))))))
 
 (defn- text-codes! [mask dict pred k]
   ;; -1 = no matches, -2 = several, nonnegative = the sole matching code.
   ;; Every used slot is overwritten, even when the last block was larger.
   (loop [i 0 match -1]
-    (if (= i (alength dict))
+    (if (== i (alength dict))
       match
       (let [hit? (pred (aget dict i) k)]
         (aset mask i (if hit? 1 0))
-        (recur (inc i) (if hit? (if (= -1 match) i -2) match))))))
+        (recur (inc i) (if hit? (if (== -1 match) i -2) match))))))
 
 (defn- emit-dict! [out used es ^Block b op pred k scratch]
   (let [dict (.-dictionary b)
@@ -319,14 +351,14 @@
       (= op 'not=)
       (let [code (code-for dict k)]
         (loop [i 0 j used]
-          (if (= i n) j
-              (recur (inc i) (if (= code (if vs (aget vs i) i))
+          (if (== i n) j
+              (recur (inc i) (if (== code (if vs (aget vs i) i))
                                j (emit! out j es i))))))
 
       ;; In a distinct string block each code is already a row offset.
       (nil? vs)
       (loop [i 0 j used]
-        (if (= i n) j
+        (if (== i n) j
             (recur (inc i) (if (pred (aget dict i) k)
                              (emit! out j es i) j))))
 
@@ -334,9 +366,9 @@
       (let [mask (if (and scratch (<= (alength dict) (alength scratch)))
                    scratch (js/Uint8Array. (alength dict)))
             code (text-codes! mask dict pred k)]
-        (if (= -2 code)
+        (if (== -2 code)
           (loop [i 0 j used]
-            (if (= i n) j
+            (if (== i n) j
                 (recur (inc i) (if (== 1 (aget mask (aget vs i)))
                                  (emit! out j es i) j))))
           (emit-code! out used es vs code))))))
@@ -371,7 +403,7 @@
               (let [offsets (when op (matching-offsets b op k pred int?))
                     n (if op (alength offsets) (length b))]
                 (loop [i 0 j used]
-                  (if (= i n) j
+                  (if (== i n) j
                       (recur (inc i) (emit! out j es (if op (aget offsets i) i)))))))))]
     (.subarray out 0 (reduce-kv append 0 (:blocks table)))))
 
@@ -390,7 +422,7 @@
   "Intersect two ordered unique scratch vectors, reusing the left buffer."
   [left right]
   (loop [i 0 j 0 n 0]
-    (if (or (= i (alength left)) (= j (alength right)))
+    (if (or (== i (alength left)) (== j (alength right)))
       (.subarray left 0 n)
       (let [a (aget left i) b (aget right j)]
         (cond
@@ -450,7 +482,7 @@
   ;; An existing entity with a single row, effectively retracted here.
   (let [es (.-es b)
         i (lower-bound es e)]
-    (when (and (= e (aget es i)) (not= e (aget es (inc i)))
+    (when (and (== e (aget es i)) (not= e (aget es (inc i)))
                (= -1 (get delta [e (value-at b i)])))
       i)))
 

@@ -103,7 +103,7 @@
                (fn [_] (ds/db-with empty-s rows)))
       (unindexed pass n 16 [16 1])
       (unindexed pass n 1024 [3 1])
-      (query-pair pass "count-by-dept-filtered" 1 filtered db ref)]}))
+      (query-pair pass "count-by-dept-filtered" [16 1] filtered db ref)]}))
 
 (defn init []
   (aset js/globalThis "compareNative" (fn [n pass] (clj->js (run n pass)))))

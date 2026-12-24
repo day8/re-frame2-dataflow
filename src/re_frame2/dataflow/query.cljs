@@ -276,27 +276,63 @@
                         seed-rows steps)]
     (project/batch projection results)))
 
+(defn- grouped-scan [db seed entity tail terms]
+  ;; Permit one EV pair to supply the group key anywhere among independent
+  ;; membership scans. A shared variable or :with witness survives pruning,
+  ;; so membership-prefix will leave a tail and we keep the ordinary join.
+  (let [{:keys [source negative?] [e v] :terms} (first tail)]
+    (when (and (not negative?) (contains? (:tables db) source)
+               (variable? e) (or (nil? entity) (= e entity)) (not (contains? seed e))
+               (variable? v) (not= e v) (not (contains? seed v))
+               (histogram/fits? terms e v))
+      (let [rest-steps (subvec tail 1)
+            more (when (seq rest-steps) (membership-prefix db rest-steps seed))]
+        (when (or (empty? rest-steps) (and (= e (:entity more)) (empty? (:tail more))))
+          {:source source :scans (:scans more)})))))
+
+(defn- project-members [db scans terms count?]
+  ;; A single reverse lookup already has unique IDs and their cardinality.
+  ;; Only an intersection or an ordered consumer needs a sorted vector.
+  (let [[a op k] (first scans)
+        index (when (and (= 1 (count scans)) (= '= op)) (get-in db [:tables a :index]))
+        ids (if index (get index k #{}) (matching-ids db scans))
+        n (if index (count ids) (alength ids))]
+    (cond
+      (zero? n) #{}
+      count? #{(mapv (constantly n) terms)}
+      index (persistent! (reduce (fn [out e] (conj! out [e])) (transient #{}) ids))
+      :else (loop [i 0 out (transient #{})]
+              (if (== i n)
+                (persistent! out)
+                (recur (inc i) (conj! out [(aget ids i)])))))))
+
 (defn- scan-batch [db {:keys [seed steps projection]}]
-  (if-let [{:keys [entity scans tail]} (membership-prefix db steps seed)]
-    (let [ids (matching-ids db scans)
-          terms (:terms projection)]
-      (cond
-        (and (empty? tail) (histogram/counts-only? terms entity))
-        (if (zero? (alength ids)) #{} #{(mapv (constantly (alength ids)) terms)})
-        (and (empty? tail) (= [entity] terms))
-        (loop [i 0 out (transient #{})]
-          (if (= i (alength ids))
-            (persistent! out)
-            (recur (inc i) (conj! out [(aget ids i)]))))
-        :else (run-tail db (map #(assoc seed entity (aget ids %)) (range (alength ids)))
-                        tail projection)))
-    ;; A filter attached to the first scan has already checked its guard.
-    (run-tail db [seed] (if (:scan-filter (first steps))
-                          (cons (first steps) (subvec steps 2))
-                          steps)
-              projection)))
+  (let [{:keys [entity scans tail] :or {tail steps}} (membership-prefix db steps seed)
+        terms (:terms projection)
+        group (when (seq tail) (grouped-scan db seed entity tail terms))]
+    (cond
+      group
+      (let [ids (matching-ids db (into (or scans []) (:scans group)))
+            table (get-in db [:tables (:source group)])]
+        (histogram/batch (storage/selected-counts table ids) terms))
+
+      (and scans (empty? tail)
+           (or (= [entity] terms) (histogram/counts-only? terms entity)))
+      (project-members db scans terms (some? (:basis projection)))
+
+      scans
+      (let [ids (matching-ids db scans)]
+        (run-tail db (map #(assoc seed entity (aget ids %)) (range (alength ids)))
+                  tail projection))
+
+      ;; A filter attached to the first scan has already checked its guard.
+      :else
+      (run-tail db [seed] (if (:scan-filter (first steps))
+                            (cons (first steps) (subvec steps 2))
+                            steps)
+                projection))))
 
 (defn batch [db {:keys [histogram projection] :as plan}]
   (if histogram
-    (histogram/batch (get-in db [:tables histogram]) (:terms projection))
+    (histogram/batch (storage/value-counts (get-in db [:tables histogram])) (:terms projection))
     (scan-batch db plan)))

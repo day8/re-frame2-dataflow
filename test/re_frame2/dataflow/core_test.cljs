@@ -21,6 +21,15 @@
 
 (defn db [] (d/db-with (d/empty-db schema) staff))
 
+(deftest pull-validates-explicit-attributes-even-for-missing-entities
+  (let [a (db)]
+    (is (= {:db/id 1 :active false :tags #{:east :design}}
+           (d/pull a [:tags :boss :active :db/id] 1)))
+    (is (= {:db/id 1} (d/pull a [] 1)))
+    (is (nil? (d/pull a [:name :db/id] 99)))
+    (doseq [id [1 99]]
+      (is (fails? #(d/pull a [:name :unknown] id))))))
+
 (deftest transaction-order-and-atomicity
   (let [a (db)
         b (d/db-with a [[:db/add 1 :name "Grace"] [:db/add 2 :name "Ada"]])

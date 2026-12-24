@@ -73,6 +73,7 @@ the selection. Each step should justify the work it adds.
 | Every spelling in a string block is different | Use the row position as the code | A duplicate needs an explicit code vector |
 | A predicate depends only on a spelling and a constant | Test the block dictionary once and select by code | A comparison with another row value needs a binding |
 | Several filters produce ordered IDs | Intersect the IDs before constructing tuples | A value still used for a join, output or `:with` must survive |
+| One indexed equality supplies the entire set of matching IDs | Read its size or return the IDs without sorting | Intersecting with another selection needs ordered IDs |
 | An entity and a value form a unique pair | Count entries by value, using reverse-index sizes when available | A join can create several witnesses for one answer |
 | Two changes project to the same binding | Add their weights and stop propagating a zero | A nonzero change must reach the next operator |
 | A replacement preserves the positions of all entities | Share the ID buffer between the two snapshots | A split, insertion or deletion can change the positions |
@@ -94,6 +95,26 @@ Adding the counts of matching labels would count Maya twice. In that case
 the engine has to preserve membership until it has accounted for repeated
 IDs. The [counting tests](../test/re_frame2/dataflow/histogram_test.cljs)
 also exercise reversals of this distinction through `:with`.
+
+### Counting a selection by department
+
+To [count high earners in each department](datascript-benchmarks.md#why-a-filter-changes-the-result),
+a fresh query needs each qualifying employee's ID and department code.
+It can discard the salary as soon as the comparison succeeds.
+
+1. Scan the salary column and keep qualifying IDs in ascending order.
+   When several independent conditions apply, intersect their ID lists.
+2. Walk those IDs alongside the department column's ID vector. A person
+   with no department contributes nothing. A person in two departments
+   contributes once to each, even if two salaries passed the filter.
+3. Count dictionary codes within each block, then combine the occupied
+   counters by department name. Code 0 can mean different things in
+   different blocks.
+
+This works when the other conditions only decide membership. If a query
+keeps individual salaries with `:with` or joins on their values, the
+general evaluator preserves those bindings. A materialised query uses
+the incremental evaluator for its initial build and subsequent edits.
 
 ### Browser trade-offs
 

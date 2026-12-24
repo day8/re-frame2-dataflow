@@ -1,5 +1,5 @@
 (ns re-frame2.dataflow.histogram
-  "Projection of one complete EV relation onto V and its multiplicity.
+  "Projection of an EV relation onto V and its multiplicity.
    Each [E V] pair is unique, even for a many-valued attribute."
   (:require [re-frame2.dataflow.storage :as storage]))
 
@@ -19,9 +19,9 @@
   (when (pos? n)
     (mapv #(if (symbol? %) v n) terms)))
 
-(defn batch [table terms]
+(defn batch [counts terms]
   (reduce-kv (fn [out v n] (conj out (tuple terms v n)))
-             #{} (storage/value-counts table)))
+             #{} counts))
 
 (defn- add [m v w]
   (let [n (+ (get m v 0) w)]

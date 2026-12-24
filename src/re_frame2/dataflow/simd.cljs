@@ -3,7 +3,7 @@
   (:require [re-frame2.dataflow.simd-bytes :as bytes]))
 
 (def ^:private operators
-  {'= ["eq" =] 'not= ["ne" not=]
+  {'= ["eq" (fn [x y] (== x y))] 'not= ["ne" (fn [x y] (not (== x y)))]
    '< ["lt" <] '<= ["le" <=] '> ["gt" >] '>= ["ge" >=]})
 
 (defonce ^:private backend (volatile! nil))
@@ -45,7 +45,7 @@
         offsets (js/Uint32Array. n)]
     (loop [i 0 used 0]
       (cond
-        (= i n) (.subarray offsets 0 used)
+        (== i n) (.subarray offsets 0 used)
         (pred (aget vs i) k) (do (aset offsets used i)
                                  (recur (inc i) (inc used)))
         :else (recur (inc i) used)))))

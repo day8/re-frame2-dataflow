@@ -1,6 +1,8 @@
 (ns re-frame2.dataflow.histogram-test
   (:require [cljs.test :refer [deftest is]]
-            [re-frame2.dataflow :as d]))
+            [re-frame2.dataflow :as d]
+            [re-frame2.dataflow.project :as project]
+            [re-frame2.dataflow.simd :as simd]))
 
 (def counts '[:find ?v (count ?e) (count-distinct ?e) :where [?e :label ?v]])
 (def values '[:find ?v :where [?e :label ?v]])
@@ -71,3 +73,60 @@
       (let [tracked (d/materialise db :test query)]
         (is (nil? (:value-counts (d/explain tracked :test))))
         (is (= expected (d/q query db) (d/view tracked :test)))))))
+
+(defn- column-query [db query & inputs]
+  ;; A binding per matching row would give the same answer but lose the
+  ;; columnar path. The incremental view remains an independent evaluator.
+  (with-redefs [project/batch (fn [& _] (throw (js/Error. "Built row bindings")))]
+    (apply d/q query db inputs)))
+
+(deftest count-selected-entities-in-each-group
+  (try
+    (doseq [backend [simd/disable! simd/enable!]
+            indexed? [false true]
+            [kind a b] [[:string "A" "B"] [:keyword :a :b] [:boolean false true]
+                        [:any {:x 1} [:y]] [:int 0 -1] [:double 0.25 0.75]]]
+      (backend)
+      (let [db (d/db-with
+                (d/empty-db {:label {:type kind :index? indexed? :many? true :block-size 3}
+                             :score {:type :int :many? true :block-size 2}
+                             :active {:type :boolean}})
+                [{:db/id 1 :score [50 60] :active true}
+                 {:db/id 2 :label [a b] :score [55 60] :active true}
+                 {:db/id 3 :label [a] :score [0] :active true}
+                 {:db/id 8 :label [a b] :active true}
+                 {:db/id 9 :label [b] :score [50] :active true}
+                 {:db/id 10 :label [b] :score [51] :active false}
+                 {:db/id 4294967295 :label [a] :score [49 50] :active true}])
+            group '[?e :label ?v]
+            filter-steps '[[?e :score ?s] [(>= ?s ?min)]]
+            active '[?e :active true]]
+        (doseq [steps [(into [group active] filter-steps)
+                       (into [active group] filter-steps)
+                       (conj filter-steps active group)]]
+          (let [q (into '[:find (count ?e) ?v (count-distinct ?e) :in $ ?min :where] steps)]
+            (doseq [[k expected] [[50 #{[2 a 2] [2 b 2]}]
+                                  [60 #{[1 a 1] [1 b 1]}]
+                                  [61 #{}]]]
+              (is (= expected (column-query db q k)
+                     (d/view (d/materialise db :test q k) :test))))))))
+    (finally (simd/disable!))))
+
+(deftest filtered-counts-respect-shared-values-and-distinct-witnesses
+  (let [db (d/db-with (d/empty-db {:team {:type :string :many? true :block-size 1}
+                                   :tag {:type :string :many? true}})
+                      [{:db/id 1 :team ["aa" "bb"] :tag ["aa" "ab"]}
+                       {:db/id 2 :team ["bb"] :tag ["xy"]}])]
+    (is (= #{["aa" 1] ["bb" 1]}
+           (column-query db '[:find ?t (count ?e) :where [?e :team ?t]
+                              [?e :tag ?s] [(starts-with? ?s "a")]])))
+    (doseq [[expected q]
+            [[#{["aa" 1]} '[:find ?t (count ?e) :where [?e :team ?t] [?e :tag ?t]]]
+             [#{["aa" 2 1] ["bb" 2 1]}
+              '[:find ?t (count ?e) (count-distinct ?e) :with ?s
+                :where [?e :team ?t] [?e :tag ?s] [(starts-with? ?s "a")]]]
+             [#{["aa" 2] ["bb" 2]}
+              '[:find ?t (count ?other) :where [?e :team ?t] [?other :tag _]]]
+             [#{["aa" 1] ["bb" 1]}
+              '[:find ?t (count ?e) :where [?e :team ?t] (not [?e :tag "xy"])]]]]
+      (is (= expected (d/q q db) (d/view (d/materialise db :test q) :test))))))

@@ -218,15 +218,19 @@
   (check-id e)
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
-  (let [present (get-in db [:directory e])
-        requested (if (= '[*] attrs) present attrs)]
-    (doseq [a requested :when (not= :db/id a)] (table db a))
-    (when present
-      (reduce
-       (fn [m a]
-         (if (contains? present a)
-             (assoc m a (if (get-in db [:schema a :many?])
-                          (storage/lookup (table db a) e)
-                          (storage/lookup-one (table db a) e)))
-           m))
-       {:db/id e} requested))))
+  (let [present (get (:directory db) e)
+        all? (= '[*] attrs)
+        schema (:schema db)]
+    ;; The directory already names exactly the attributes of this entity.
+    ;; Explicit requests must still check unknown names, even on a miss.
+    (reduce
+     (fn [m a]
+       (if (= a :db/id)
+         m
+         (let [t (table db a)]
+           (if (or all? (contains? present a))
+             (assoc m a (if (:many? (get schema a))
+                          (storage/lookup t e)
+                          (storage/lookup-one t e)))
+             m))))
+     (when present {:db/id e}) (if all? present attrs))))
