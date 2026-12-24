@@ -206,6 +206,50 @@ transactions publish intermediate states, which can be important to the
 application. The end-state equality check applies to this particular
 fixture. It cannot justify combining arbitrary transactions.
 
+## Sharing live indexes
+
+How much extra work does each panel add when a screen shows eight teams?
+The [subscription benchmark](../integration/src/example/fanout.cljs) loads
+4,096 employees across eight teams. Each subscription asks for the IDs
+of employees on one team. Opening eight panels uses eight distinct arguments.
+The benchmark transfers 128 people in one transaction, then reads every
+active subscription. All teams still have 512 members. Checking the full
+set of IDs catches stale results that a count would miss.
+
+With the [integration setup](re-frame2.md#try-it) installed, run
+`npm run bench:subscriptions` from the project root. The command prints
+the medians of 21 samples after five warmups. Each sample has a fresh
+frame and a preloaded database. Activation includes subscription and the
+first read. The update includes synchronous dispatch and the next read.
+Database construction, answer checks and teardown are outside the timers.
+
+On 25 December 2026, Windows with Node 26.13.0, I ran four pairs of
+advanced builds, alternating which ran first. Both used the same fixture.
+The baseline used the library at [3fab7b2](https://github.com/day8/re-frame2-dataflow/tree/3fab7b2).
+The table reports the median of each build's four run medians in milliseconds.
+
+| Declared reverse index | Subscriptions | Open before | Open after | Update before | Update after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No | 1 | 14.33 | 14.14 | 3.08 | 2.97 |
+| No | 8 | 110.86 | 32.89 | 11.00 | 5.79 |
+| Yes | 1 | 3.01 | 2.91 | 2.42 | 2.35 |
+| Yes | 8 | 24.49 | 23.82 | 5.26 | 5.12 |
+
+The largest gain was opening eight views of a column without a declared
+index. A separate identity check on those eight plans found eight index
+objects before and one after, reducing stored row memberships from 32,768
+to 4,096. That counts index entries. It does not measure heap bytes. The
+queries still maintain eight result sets. The
+[integration check](../integration/src/example/lifecycle.cljs) also
+verifies that readers moving to a new column version share the updated
+index and release their references independently.
+
+For a single subscription or a pre-indexed column the differences are
+small relative to run variation. If first-open latency matters and the
+lookup is frequent, try `:index? true`. Measure load time, write cost and
+retained memory as well. A declared index must be kept current even when
+the last panel closes.
+
 ## Browser bundle size
 
 How much JavaScript would a re-frame2 application add for one query?
@@ -222,19 +266,19 @@ and HTML. Measured on Windows with Node 26.13.0 on 25 December 2026.
 | Build or difference | Raw | gzip 9 | Brotli 11 |
 | --- | ---: | ---: | ---: |
 | Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 480,879 | 137,347 | 113,721 |
-| App with database and live query | 484,018 | 138,544 | 114,675 |
-| Fresh query less plain app | 56,875 | 17,517 | 14,264 |
-| Live query less plain app | 60,014 | 18,714 | 15,218 |
-| Live query less fresh query | 3,139 | 1,197 | 954 |
+| App with database and fresh query | 482,157 | 137,789 | 113,946 |
+| App with database and live query | 487,799 | 139,718 | 115,598 |
+| Fresh query less plain app | 58,153 | 17,959 | 14,489 |
+| Live query less plain app | 63,795 | 19,888 | 16,141 |
+| Live query less fresh query | 5,642 | 1,929 | 1,652 |
 
 The differences include code removed by the compiler as well as code it
 adds. They apply to this app and these entry points. An app that already
 uses different parts of ClojureScript or adds other database features will
 have a different result. For comparison, the standalone playground including
-the runtime and demo UI ships 234,815 bytes of JavaScript, 56,434 bytes
-with gzip 9 and 47,447 bytes with Brotli 11. The offline HTML totals
-255,582 bytes before compression.
+the runtime and demo UI ships 236,709 bytes of JavaScript, 57,086 bytes
+with gzip 9 and 47,969 bytes with Brotli 11. The offline HTML totals
+257,446 bytes before compression.
 
 Follow the [integration setup](re-frame2.md#try-it), then run
 `npx playwright install chromium` and `npm run size`. The
@@ -244,7 +288,7 @@ in each build offline in Chromium before printing the sizes.
 ## Initial loads, string scans and maintained edits
 
 On 25 December 2026 I compared the [subscription build](https://github.com/day8/re-frame2-dataflow/tree/9da6a90)
-with the column loader and scan changes in this revision. Both used the
+with the [column loader and scan changes](https://github.com/day8/re-frame2-dataflow/tree/3fab7b2). Both used the
 same [browser fixture](../bench/perf.cljs), compiled with advanced
 optimisations. Chromium 147.0.7727.15 on Windows ran five pairs of fresh
 pages, alternating which version ran first. Each number is the median of
@@ -283,6 +327,7 @@ multiple cardinalities, indexes, uniqueness and mixed edits.
 
 **Reads and edits.** The other rows use 16,384 people. String queries time
 16 calls per sample, the single-team count four and other rows one.
+The table reports time per call.
 The prefix on repeated labels matches a single dictionary code in each
 block. The scan writes matching IDs directly. Exact lookups and missing
 strings take only a small fraction of a millisecond here. The fresh grouped
@@ -299,7 +344,7 @@ cannot isolate savings from skipping idle join stages. The
 separately verify plan reuse and the propagation of a change to a later input.
 
 To repeat the comparison, use the same `bench/perf.cljs` in both builds.
-One way in a POSIX shell from this revision is to put the older source in
+From a checkout of `3fab7b2`, use a POSIX shell to put the older source in
 an unused directory under the ignored `out` directory.
 
 ```sh

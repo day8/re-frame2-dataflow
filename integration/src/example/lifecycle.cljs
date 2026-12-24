@@ -44,7 +44,11 @@
     (pay! frame 96000)
     (check (= [[eli both]] @events) "Removed watch fired")
     (check (= eli @members) "Stale result after skipping an intermediate snapshot")
-    (check (= 2 (:builds (live/status members))) "A skipped snapshot requires a fresh build")))
+    (check (= 1 (:builds (live/status members))) "Small gap should reuse the old plan")
+    (check (= 2 (:last-batches (live/status members))) "Expected one consolidated update")
+    (doseq [salary (range 100000 100009)] (pay! frame salary))
+    (check (= both @members) "Wrong answer after falling behind")
+    (check (= 2 (:builds (live/status members))) "An expired handoff needs a fresh build")))
 
 (defn- ownership! [frame]
   (let [opts {:frame frame}
@@ -67,6 +71,9 @@
       (rf/unsubscribe b)
       (check (nil? (live/status b)) "Last unsubscribe left the plan alive")
       (check (not (observed? (current frame))) "Last unsubscribe retained a reader")
+      ;; Move Maya back below the threshold while there are no subscribers.
+      ;; A new plan must reflect the edit even though nobody observed it.
+      (pay! frame 96000)
       (let [fresh (rf/subscribe members opts)
             total (rf/subscribe [::team/headcount] opts)]
         (check (and (not (identical? fresh b)) (= 1 @total)
@@ -103,6 +110,30 @@
         (rf/unsubscribe low)
         (rf/unsubscribe high)))))
 
+(rf/reg-sub ::at-salary
+  {:sensitive [[]]}
+  (live/query [::team/team :current]
+              '[:find ?e :in $ ?amount :where [?e :salary ?amount]]))
+
+(defn- shared-index! [frame]
+  (let [opts {:frame frame}
+        a (rf/subscribe [::at-salary 99000] opts)
+        b (rf/subscribe [::at-salary 120000] opts)
+        users #(get-in (live/status %) [:indexes 0 :readers])]
+    (check (= #{[101]} @a) "Wrong starting salary")
+    (check (= #{[102]} @b) "Second query borrowed the first answer")
+    (check (= 2 (users a) (users b)) "Queries built duplicate indexes")
+    (pay! frame 120000)
+    (check (= #{} @a) "Old salary still present")
+    (check (= 1 (users a) (users b)) "Different snapshots shared a changed index")
+    (check (= #{[101] [102]} @b) "New salary missing")
+    (check (= 2 (users a) (users b)) "Updated indexes should be shared")
+    (rf/unsubscribe b)
+    (check (= 1 (users a)) "Index was not released by the second query")
+    (rf/unsubscribe a)
+    (check (nil? (live/status a)) "Final reaction survived unsubscribe")))
+
 (defn run-checks! []
   (with-team! ownership!)
+  (with-team! shared-index!)
   (with-team! isolation!))

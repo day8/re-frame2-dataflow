@@ -1,14 +1,51 @@
 # From a Datalog query to a maintained result
 
-The [first example](../README.md#give-bob-two-raises) uses one query in two
-ways. `(d/q seniors db)` answers it now. `(d/materialise db :seniors seniors)`
-returns a database that keeps the answer current as you edit it.
-
-For a UI result that should disappear when its final subscriber leaves,
-use [`live/query` in a re-frame2 subscription](re-frame2.md). The query
-syntax is the same. You can leave the database free of UI-specific views.
+Build a list of engineers above a salary threshold. By the end you will
+have two linked views and a way to tell which parts of a change reached
+the screen. Start in a [fresh ClojureScript REPL](../README.md#start-here).
+This lesson supplies its own data.
 
 ## Read the query from top to bottom
+
+### 1. Ask for names
+
+```clojure
+(require '[re-frame2.dataflow :as d])
+
+(def db1
+  (d/db-with
+    (d/empty-db {:dept {:type :keyword}
+                 :name {:type :string}
+                 :salary {:type :int}})
+    [{:db/id 102 :name "Bob" :dept :engineering :salary 105000}
+     {:db/id 103 :name "Zoe" :dept :sales :salary 125000}
+     {:db/id 104 :name "Eli" :dept :engineering :salary 85000}]))
+
+(d/q '[:find ?name :where [?e :name ?name]] db1)
+;; => #{["Bob"] ["Zoe"] ["Eli"]}
+```
+
+The quote tells ClojureScript to treat the vector as data. Read `:where`
+first. Match the `:name` table and bind each row's ID to `?e` and its
+value to `?name`. Read `:find` second. We requested one output column,
+so each row is a one-element vector. The outer set removes duplicate rows.
+
+### 2. Join two attributes
+
+Which row will disappear if both clauses must match the same employee?
+
+```clojure
+(d/q '[:find ?e ?name
+       :where [?e :dept :engineering]
+              [?e :name ?name]] db1)
+;; => #{[102 "Bob"] [104 "Eli"]}
+```
+
+Zoe works in Sales. Repeating `?e` joins the two attributes on entity ID.
+A literal such as `:engineering` restricts the match. The wildcard `_`
+matches any value without binding it.
+
+### 3. Supply the threshold
 
 ```clojure
 (def eligible
@@ -21,21 +58,28 @@ syntax is the same. You can leave the database free of UI-specific views.
     [?e :name ?name]])
 
 (d/q eligible db1 100000) ;; => #{[102 "Bob"]}
+(d/q eligible db1 85000)  ;; => #{[102 "Bob"] [104 "Eli"]}
 (def tracked (d/materialise db1 :eligible eligible 100000))
+(d/view tracked :eligible) ;; => #{[102 "Bob"]}
 ```
 
-`?e` is a variable. Repeating it requires the same ID in all three tables.
-An underscore matches any value without binding a variable. A literal
-restricts the match. `:in` declares the database placeholder `$` and positional
-scalar parameters. A materialised query keeps the arguments it was given.
+`:in` names the database `$` followed by scalar inputs in argument order.
+The salary clause binds `?amount` before the comparison uses it. Running a
+fresh query with another threshold leaves the named view unchanged.
+
+For a UI result that should disappear when its final subscriber leaves,
+use [`live/query` in a re-frame2 subscription](re-frame2.md). That uses
+the same query syntax. You can leave the database free of UI-specific views.
+
+### Clause reference
 
 | Clause | Meaning |
 | --- | --- |
 | `[?e :salary ?amount]` | Bind or match two columns in a known attribute |
-| `[(:view :eligible) ?e ?name]` | Use the rows of an earlier named view |
-| `[(>= ?amount 100000)]` | Apply a binary predicate to bound values |
-| `[(+ ?salary ?bonus) ?pay]` | Calculate a fresh variable |
-| `(not [?e :suspended true])` | Keep a binding only if the pattern has no match |
+| `[(:view :eligible) ?e ?name]` | Use rows of a named view after registering it |
+| `[(>= ?amount 100000)]` | Test a bound amount |
+| `[(/ ?amount 12) ?monthly]` | Calculate a fresh variable from a bound amount |
+| `(not [?e :dept :sales])` | Keep an already bound employee if this fact is absent |
 
 Comparisons are `=`, `not=`, `<`, `<=`, `>` and `>=`. Ordered comparisons
 require numbers. Arithmetic supports `+`, `-`, `*` and `/` with two numeric
@@ -80,7 +124,28 @@ changes against its original term. See [string storage](storage.md#two-kinds-of-
     '[:find (count ?e) :where [(:view :eligible) ?e _]]))
 
 (d/view dashboard :headcount) ;; => #{[1]}
+```
 
+### Remove the final member
+
+Predict the count when Bob drops below the threshold. Does a row containing
+zero survive?
+
+```clojure
+(def cut (d/with dashboard [{:db/id 102 :salary 95000}]))
+(get-in cut [:view-changes :eligible]) ;; => {[102 "Bob"] -1}
+(d/view (:db-after cut) :headcount) ;; => #{}
+(d/view dashboard :headcount) ;; => #{[1]}
+```
+
+Bob's removal leaves no input group. In this engine a count over empty input
+returns the empty set. The original dashboard remains available.
+
+### Keep the same members
+
+Start from `dashboard` again. This time both salaries are high enough.
+
+```clojure
 (def report (d/with dashboard [{:db/id 102 :salary 115000}]))
 (get-in report [:work :eligible :stage-deltas]) ;; => [0 2 0 0]
 (:view-changes report)                         ;; => {}
@@ -91,6 +156,19 @@ and one addition. Both pass the comparison. The last use of `?amount` was in
 the predicate. Removing it from each binding leaves two equal records with
 opposite weights. The name lookup receives nothing. The dependent count
 does no work. The view result retains its previous identity.
+
+Now make a prediction. If the same transaction also corrects Bob's name,
+does the name clause still need to run?
+
+```clojure
+(def renamed (d/with dashboard [{:db/id 102 :salary 115000 :name "Robert"}]))
+(get-in renamed [:work :eligible :stage-deltas]) ;; => [0 2 0 2]
+(get-in renamed [:view-changes :eligible]) ;; => {[102 "Bob"] -1 [102 "Robert"] 1}
+(d/view (:db-after renamed) :headcount) ;; => #{[1]}
+```
+
+The filter still cancels the salary changes. The name clause has a separate
+input, so it replaces one row. The count stays at one.
 
 Each entry in `:stage-deltas` counts distinct bindings in the consolidated
 output of one clause. For the [value counts](aggregates.md#count-people-by-label)
@@ -116,9 +194,21 @@ A derived table can be read with `pull`, queried like any other attribute,
 or accessed as a view. [Closure](recursion.md) supplies the specialised
 recursive case for references.
 
-Use `(d/drop-view dashboard :headcount)` to detach one view in a new snapshot.
-Remove dependents first. Dropping a derived attribute also removes its column.
+### Remove a view
+
+Remove dependents first. Keep the original snapshot for comparison.
+
+```clojure
+(def detached (-> dashboard (d/drop-view :headcount) (d/drop-view :eligible)))
+(:definitions (d/snapshot detached)) ;; => []
+(d/view dashboard :headcount) ;; => #{[1]}
+```
+
+Dropping a derived attribute also removes its column.
 An arrangement still used by another view stays in place.
+
+Next, [find out why two salaries of 100 can sum to 100](aggregates.md).
+The rest of this page explains the implementation.
 
 ## How the maintainer works
 

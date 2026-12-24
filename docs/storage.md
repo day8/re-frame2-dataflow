@@ -1,5 +1,8 @@
 # Columnar EAV · one EV table per attribute
 
+This walkthrough uses a separate three-person database. In this example
+ID 102 belongs to Maya. You can follow the diagrams without running code.
+
 **E** names an entity, **A** names an attribute, and **V** is the value of that
 attribute for that entity. The sentence “Maya earns $120,000” becomes the
 fact `[102 :salary 120000]`, where 102 is Maya’s ID.

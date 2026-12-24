@@ -27,6 +27,7 @@ jobs:
           path: ~/.m2/repository
           key: maven-${{ runner.os }}-${{ hashFiles('shadow-cljs.edn','package-lock.json') }}
       - run: npm ci
+      - run: npm run tutorial
       - run: npm test
       - run: npm run test:release
       - run: npm run build

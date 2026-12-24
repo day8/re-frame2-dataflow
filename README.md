@@ -2,25 +2,114 @@
 
 [![Tests](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml/badge.svg)](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml)
 
-An experimental **immutable columnar database for ClojureScript**. Put a database
-in your application state, define a query once, then read its maintained result
-from any snapshot. When the answer stays the same, so does its object identity.
+An experimental, immutable database for ClojureScript with a **novel columnar
+implementation of entity–attribute–value (EAV)**. It combines typed columns,
+compact string dictionaries, optional WebAssembly SIMD and incrementally
+maintained Datalog queries. Use it on its own or in re-frame2.
 
-New to the layout? [Follow ten EAV facts into four typed EV tables](docs/storage.md).
+## How it works
 
-Use `d/q` for a one-off read. In re-frame2, [register a live query](docs/re-frame2.md)
-to share a result while a screen is open and release it on the last unsubscribe.
-For a view that belongs to the database itself, use `d/materialise` as below.
+Each attribute gets its own pair of aligned columns, one for entity IDs
+and one for typed values. We call this an **EV table**.
+
+Take the fact `[102 :salary 95000]`. The attribute `:salary` selects the
+table. The entity and value occupy the same position in its two columns.
+
+```text
+:salary       ┌───────┬───────┬────────┐
+Entity ID     │   101 │   102 │    103 │
+Salary        │ 85000 │ 95000 │ 120000 │
+              └───────┴───────┴────────┘
+```
+
+* **Column scans and SIMD.** A salary filter can scan packed integers
+  without reading names. [Opt-in WebAssembly SIMD](docs/simd.md) compares
+  four signed 32-bit integers at a time. Scalar JavaScript is the default
+  and the fallback.
+* **Compact strings.** Each block stores repeated spellings once and uses
+  1-, 2- or 4-byte codes. A prefix filter can test each distinct label
+  once per block. When all strings differ, their positions supply the
+  codes and the [code buffer disappears](docs/storage.md#two-kinds-of-string-column).
+* **Database as a value.** An edit replaces affected blocks. Old and new
+  snapshots [share unchanged data](docs/values.md). Undo a change by
+  selecting the earlier snapshot, or edit it to create a new branch.
+* **Incremental queries.** Joins and aggregates can [maintain their
+  answers](docs/queries.md#compose-views) from additions and retractions.
+  Opposing changes can cancel before reaching later stages. An unchanged
+  maintained result keeps its object identity.
+* **Subscription lifetimes.** In [re-frame2](docs/re-frame2.md), readers of
+  the same query share a plan. Different queries can share a lookup index.
+  The last unsubscribe releases the plan and any indexes it alone needed.
+
+[Follow ten facts into memory](docs/storage.md) or try the example below.
+
+## Performance
+
+The largest measured gains came from loading facts in one batch and
+sharing indexes across subscriptions. Each row compares the same
+workload before and after the named change.
+
+| Operation | Optimisation | Before | After |
+| --- | --- | ---: | ---: |
+| [Load 12,288 facts](docs/measurements.md#initial-loads-string-scans-and-maintained-edits) | Build columns directly | 79.6 ms | **13.2 ms** |
+| [Find a team by prefix among 16,384 people](docs/measurements.md#initial-loads-string-scans-and-maintained-edits) | Scan dictionary codes | 1.38 ms | **0.70 ms** |
+| [Open eight team subscriptions over 4,096 people](docs/measurements.md#sharing-live-indexes) | Share the lookup index | 110.86 ms | **32.89 ms** |
+
+These are local medians on synthetic data. The first two used Chromium
+and the third used Node. The improvements depend on the data and query.
+For example, the shared index helps most when several queries need it.
+[Reproduce the measurements](docs/measurements.md) before sizing your app.
+
+## Start here
+
+Use Node 24 and JDK 21. The first build downloads compiler dependencies.
+From a terminal, clone the project and run the worked examples.
+
+```sh
+git clone https://github.com/day8/re-frame2-dataflow.git
+cd re-frame2-dataflow
+npm ci
+npm run tutorial
+```
+
+The command prints each example's result beside its source location, then
+a `PASS` summary. It runs the ClojureScript examples from this page and the
+linked lessons. It needs no server, browser or re-frame2 checkout.
+
+* **Prefer to experiment visually?** [Open the playground](#run-the-playground)
+  and follow the same two raises on a six-person team.
+* **Prefer to type?** Run `npx shadow-cljs node-repl` in this directory.
+  Wait for `ready!`, which can appear after the first prompt. Paste the
+  ClojureScript blocks below in order. If you see `No available JS runtime`,
+  wait for `ready!` and retry. Enter `:repl/quit` to exit.
+  Text after `;; =>` is the expected result. In a set or map the order
+  of entries can vary. Start a fresh session for each lesson.
 
 ## Give Bob two raises
 
-Bob earns $95,000. We want the engineers earning at least $100,000. The first
-raise changes the list. The second changes his salary again. This time the list
-can stay exactly where it is.
+Which engineers earn at least $100,000? Predict what will happen to the list
+when Bob goes from $95,000 to $105,000, then to $115,000.
+
+### 1. Store one employee
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
 
+(def db
+  (-> (d/empty-db {:name   {:type :string}
+                   :dept   {:type :keyword}
+                   :salary {:type :int}})
+      (d/db-with [{:db/id 102 :name "Bob" :dept :engineering :salary 95000}])))
+
+(vec (d/datoms db :salary)) ;; => [[102 95000]]
+```
+
+This database contains just Bob. Selecting `:salary` returns his ID and
+amount as one pair. His name and department live in separate tables.
+
+### 2. Ask once
+
+```clojure
 (def seniors
   '[:find ?e ?name
     :where
@@ -29,42 +118,61 @@ can stay exactly where it is.
     [(>= ?s 100000)]
     [?e :name ?name]])
 
-(def db0
-  (-> (d/empty-db {:name   {:type :string}
-                   :dept   {:type :keyword}
-                   :salary {:type :int}})
-      (d/db-with [{:db/id 102 :name "Bob" :dept :engineering :salary 95000}])
-      (d/materialise :seniors seniors)))
+(d/q seniors db) ;; => #{}
+```
 
+The quote keeps the query as data. The repeated `?e` joins facts about one
+employee. `:where` sets the conditions and `:find` chooses the output
+columns. Bob fails the salary test. The empty set is the correct answer.
+
+### 3. Keep the answer up to date
+
+```clojure
+(def db0 (d/materialise db :seniors seniors))
 (def db1 (d/db-with db0 [{:db/id 102 :salary 105000}]))
 (def db2 (d/db-with db1 [{:db/id 102 :salary 115000}]))
 
-(d/view db0 :seniors)   ;; => #{}
-(d/view db1 :seniors)   ;; => #{[102 "Bob"]}
-(identical? (d/view db1 :seniors) (d/view db2 :seniors))  ;; => true
-(= (d/q seniors db2) (d/view db2 :seniors))              ;; => true
+(d/view db0 :seniors) ;; => #{}
+(d/view db1 :seniors) ;; => #{[102 "Bob"]}
+(identical? (d/view db1 :seniors) (d/view db2 :seniors)) ;; => true
+(= (d/q seniors db2) (d/view db2 :seniors)) ;; => true
 ```
 
-Try another future by applying a transaction to `db0` again. All three earlier
-databases remain usable. Undo is a choice of which value to render.
+The first raise adds a result row. On the second raise both amounts qualify.
+Once the filter discards the salary, removing Bob and adding him back cancel.
+The name lookup receives no change. The **maintained** result keeps the same
+object. The last check independently computes the answer from the facts.
+
+### 4. Try another future
+
+What if Bob changed department after his first raise? Start again at `db1`.
+Check the new list and the one you left behind.
+
+```clojure
+(def moved (d/db-with db1 [{:db/id 102 :dept :sales}]))
+(d/view moved :seniors) ;; => #{}
+(d/view db1 :seniors) ;; => #{[102 "Bob"]}
+(:salary (d/pull db2 [:salary] 102)) ;; => 115000
+```
+
+Holding on to `db1` is enough to undo the transfer. A long history retains
+the changed blocks, indexes and results of each version.
+
+**Which API should I use?** Use `d/q` for a one-off answer. For a screen,
+[register a live query](docs/re-frame2.md) to share its result and release it
+on the final unsubscribe. Use `d/materialise` for a named result that belongs
+in snapshots and can feed other queries.
 
 ## Run the playground
 
-Use Node 24 and JDK 21. The first build downloads compiler dependencies.
-
-```sh
-npm ci
-npm run demo
-```
-
-Open [localhost:8097](http://localhost:8097). Click **+$10k** twice, choose
-**DB 0**, then change Bob's team. Follow the signed changes and check the
-answer against a fresh query. [Playground walkthrough](docs/playground.md)
+After [setup](#start-here), run `npm run demo` and open
+[localhost:8097](http://localhost:8097). Select **Reset**, give Bob two
+raises and choose **Verify result**. Compare the changes to his salary and
+to the list. [Continue the walkthrough](docs/playground.md) to explore
+branches and string columns.
 
 For a single offline file, run `npm run build` and open
 `out/re-frame2-dataflow.html`. The whole example runs in your browser.
-Choose **Explore string columns** to see the codes behind a search, move
-Bob between cities, and watch the grouped view change.
 
 ## Use it in a project
 
@@ -72,26 +180,17 @@ With a sibling checkout, add the following entry to a tools.deps project.
 For a standalone shadow-cljs project, include `"../re-frame2-dataflow/src"`
 in `:source-paths`. The library needs only ClojureScript at runtime.
 
-```clojure
+```edn
 {:deps {day8/re-frame2-dataflow {:local/root "../re-frame2-dataflow"}}}
 ```
 
-## What happens on an edit?
+## Continue the lessons
 
-1. Each attribute owns a table of entity IDs and values. The salary values
-   occupy contiguous signed 32-bit buffers. Only blocks touched by an edit
-   need replacement.
-2. Bob's first raise retracts `[102 95000]` and adds `[102 105000]`. A join
-   probes the matching employee using an index.
-3. His second raise passes the salary filter on both sides. Once the salary
-   variable is discarded, the two weights cancel. Nothing reaches the name
-   lookup or any downstream subscriber to this result.
-4. The new snapshot shares unchanged blocks, indexes and result sets with
-   its parent. Holding many snapshots retains their changed state.
-
-The [worked example](docs/queries.md) follows these changes through the code.
-The [measurement guide](docs/measurements.md) covers when maintenance pays off
-and the work it adds to writes.
+1. [Change and save facts](docs/values.md), including a failed transaction.
+2. [Build a query in stages](docs/queries.md) and inspect exactly which rows changed.
+3. [Count people and sum payroll](docs/aggregates.md) without losing equal salaries.
+4. [Follow a graph](docs/recursion.md) and see why deleting a link can leave a path intact.
+5. [Try a vectorised integer scan](docs/simd.md) and check the answer with both settings.
 
 ## Where to go next
 

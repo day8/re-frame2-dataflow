@@ -84,6 +84,43 @@ also exercise reversals of this distinction through `:with`.
 See the [paired Chromium measurements](measurements.md#string-columns-and-retained-versions-in-chromium)
 for the quantities these choices affect.
 
+## Ownership of live work
+
+Take two live queries looking up different teams by the same attribute.
+The argument, left-side bindings, support counts and result belong to
+each query. A right-side lookup from team to employees depends only on
+the source relation and the key positions. [That lookup can be shared](re-frame2.md#different-parameters-can-still-share-an-index).
+
+1. Prefer the database's existing access path. A declared reverse index
+   or an arrangement maintained by a named view needs no extra live copy.
+2. Look up any remaining index by the identity of the immutable source
+   table or named result, the source name and the ordered key positions.
+   A change to an unrelated column can preserve that identity. Two
+   branches that changed this column cannot accidentally exchange indexes.
+3. When advancing, the first reader builds the new version from the
+   previous index and the signed changes. Subsequent readers reuse it.
+   Publish a reader's references only after its complete query succeeds.
+   Release its previous references after acquiring the new ones.
+4. Disposal drops the plan and releases the indexes it used. The registry
+   holds weak keys. An explicit final release removes the entry even if
+   an undo history still contains the source.
+
+### Catching up without keeping snapshots
+
+The database records a direct transition only when a reader needs it.
+If a live query reads A and then C after edits A → B → C, the handoff
+can carry both signed batches. Consolidation happens on demand. Readers
+at A that request C can reuse that consolidated difference. A reader at B
+gets just the last batch. A branch from A can never use B's changes.
+
+Handoffs are keyed by exact snapshot identity. They hold the changed rows,
+with no chain of parent snapshots. A direct transition can be large. The
+extra history for skipped reads is bounded per path, and speculative
+branches have weak keys. The [limits and fallback](re-frame2.md#what-happens-if-the-screen-misses-edits)
+make the trade-off explicit. A query answers for the snapshot it reads.
+Applications needing every intermediate event must consume transaction
+reports at write time.
+
 ## Scope
 
 The first target is a single JavaScript execution context. Persistent state

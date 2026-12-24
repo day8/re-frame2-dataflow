@@ -5,13 +5,33 @@ The storage layer has one optional WebAssembly operation. Given a signed
 row offsets. Storage reads those offsets to recover the corresponding
 entities and values.
 
+## Check the answer with both settings
+
+Start in a [fresh ClojureScript REPL](../README.md#start-here). Predict
+which IDs survive an inclusive threshold of 100. The fifth value lets
+you check the tail after a group of four.
+
 ```clojure
+(require '[re-frame2.dataflow :as d])
 (require '[re-frame2.dataflow.simd :as simd])
 
-(simd/enable!)  ;; true when the Wasm module loaded
-(simd/enabled?)
-(simd/disable!) ;; returns false and releases the module reference
+(def salaries
+  (d/db-with (d/empty-db {:pay {:type :int}})
+             (mapv (fn [id pay] {:db/id id :pay pay})
+                   [1 2 3 4 5] [90 120 99 100 105])))
+(def paid '[:find ?e :where [?e :pay ?p] [(>= ?p 100)]])
+(simd/disable!)
+(def scalar (d/q paid salaries))
+scalar ;; => #{[2] [4] [5]}
+
+(simd/enable!)
+(= scalar (d/q paid salaries)) ;; => true
+(simd/disable!) ;; => false
 ```
+
+Read the return value of `enable!` in the REPL. True means the module
+loaded. False means the same query used the fallback. Matching results
+check correctness. For performance use the [larger benchmark](measurements.md#reproduce-the-benchmark).
 
 The switch applies to the current JavaScript realm. Each worker can make
 its own choice. The default is scalar. Changing the switch leaves existing

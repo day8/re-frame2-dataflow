@@ -7,6 +7,7 @@
 /target/
 /demo/public/js/
 /integration/.shadow-cljs/
+/integration/upstream/
 .DS_Store
 *.log
 *.local.edn

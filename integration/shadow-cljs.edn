@@ -6,6 +6,10 @@
           :js-options {:js-provider :shadow
                        :js-package-dirs ["../node_modules"]}
           :main example.smoke/main}
+  :fanout {:target :node-script
+           :output-to ".shadow-cljs/fanout.js"
+           :js-options {:js-provider :shadow :js-package-dirs ["../node_modules"]}
+           :main example.fanout/main}
   :size-base
   {:target :browser
    :output-dir ".shadow-cljs/size/base"

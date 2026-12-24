@@ -1,13 +1,20 @@
 # Database values
 
-Treat a database like any other immutable value in a ClojureScript program.
-A transaction returns a new value. Keep a previous value to undo, branch or
-compare. No connection object owns the current version.
+Liv is moving from Design to Research and staying on Platform. Can you
+show both versions of her team membership? Each transaction returns a
+database value. Give each version a name and you can read either one.
+
+[Start a ClojureScript REPL](../README.md#start-here) and run the blocks in order.
 
 ## Declare the types
 
+The schema says which facts you can record about a person. Each person has
+one ID. A name is a string, a manager is another person's ID, and a person
+can belong to several teams.
+
 ```clojure
 (require '[re-frame2.dataflow :as d])
+(require '[cljs.reader :as reader])
 
 (def db
   (d/empty-db
@@ -21,7 +28,125 @@ compare. No connection object owns the current version.
   (d/db-with db
     [{:db/id 1 :name "Kai" :account "kai" :active true}
      {:db/id 2 :name "Liv" :teams [:design :platform] :reports-to 1}]))
+
+(d/pull team [:name :teams] 2) ;; => {:db/id 2 :name "Liv" :teams #{:design :platform}}
+(vec (d/datoms team :reports-to)) ;; => [[2 1]]
 ```
+
+`d/pull` gathers the requested facts about one person. `d/datoms` goes
+the other way and lists every pair for one attribute. Read `[2 1]` in the
+`:reports-to` table as “Liv reports to Kai”. The complete fact is
+`[2 :reports-to 1]` — entity, attribute, value (EAV).
+
+## Change the facts
+
+Put all three edits in one transaction. Predict which teams Liv will have
+in `after`, then read her record in both versions. The quoted `'[*]` asks
+for every attribute.
+
+```clojure
+(def move
+  [[:db/retract 2 :teams :design]
+   [:db/add 2 :teams :research]
+   {:db/id 2 :active false}])
+
+(def after (d/db-with team move))
+(d/pull after '[*] 2) ;; => {:db/id 2 :name "Liv" :reports-to 1 :active false :teams #{:platform :research}}
+(d/pull team [:teams :active] 2) ;; => {:db/id 2 :teams #{:platform :design}}
+```
+
+Liv's original record has no `:active` fact. The new one explicitly says
+`false`. A missing fact has no row. Zero and false are values. Supplying
+`nil` raises an error.
+
+Map transactions merge fields. A many-valued field accepts a vector, set
+or list and adds each element. What happens if you give Liv only Research
+in a map? Try it on the original database, then clear the field first.
+
+```clojure
+(def added (d/db-with team [{:db/id 2 :teams [:research]}]))
+(:teams (d/pull added [:teams] 2)) ;; => #{:design :platform :research}
+
+(def replaced
+  (d/db-with team [[:db/retract 2 :teams]
+                   {:db/id 2 :teams [:research]}]))
+(:teams (d/pull replaced [:teams] 2)) ;; => #{:research}
+```
+
+`[:db/retract e a v]` removes one matching fact. Leaving off `v` clears
+the whole attribute. All three versions start from `team`. To continue
+editing an existing branch, pass its latest database to `d/db-with`.
+
+## Inspect a transaction
+
+Run the same move from the same starting point with `d/with` to get a
+report. In the teams table, `-1` removes the Design pair and `1` adds
+the Research pair. Platform stays put, so it has no entry.
+
+```clojure
+(def report (d/with team move))
+(get-in report [:changes :teams]) ;; => {[2 :design] -1 [2 :research] 1}
+(d/pull (:db-after report) [:teams] 2) ;; => {:db/id 2 :teams #{:platform :research}}
+```
+
+| Key | Content |
+| --- | --- |
+| `:db-before` and `:db-after` | Immutable values. A batch with no net fact changes returns the original object. |
+| `:changes` | Attribute → {[entity value] signed-weight}. Includes derived attributes. |
+| `:view-changes` | View name → {tuple signed-weight}. Includes derived attributes and closure. |
+| `:work` | Per-view counts of changes at each stage or reachability statistics. For elapsed time, measure the transaction separately. |
+
+A missing entry in either changes map means there was no observable change
+to that relation. Keeping a report keeps both database versions alive.
+
+## Try a conflicting edit
+
+Kai already owns the unique account name `"kai"`. Try changing Liv's
+name and assigning her that account in the same transaction. A conflict
+rejects the entire batch. Check her original name and then retry with
+an available account.
+
+```clojure
+(try
+  (d/db-with team [{:db/id 2 :name "Olivia" :account "kai"}])
+  (catch :default error (ex-message error))) ;; => "Unique value already in use"
+
+(d/pull team [:name :account] 2) ;; => {:db/id 2 :name "Liv"}
+(def fixed (d/db-with team [{:db/id 2 :name "Olivia" :account "liv"}]))
+(d/pull fixed [:name :account] 2) ;; => {:db/id 2 :name "Olivia" :account "liv"}
+```
+
+Edits run in order. Uniqueness is checked on the final table, so two
+people can swap account names in one transaction.
+
+## Save and restore
+
+Keep the database value itself for cheap in-memory undo. To save the
+facts and view definitions as text, take a snapshot and print it as EDN.
+
+```clojure
+(def saved (pr-str (d/snapshot after)))
+(def recovered (d/restore (reader/read-string saved)))
+(= (d/snapshot after) (d/snapshot recovered)) ;; => true
+```
+
+The snapshot contains the base schema, sets of supplied pairs and the ordered
+view definitions with their scalar arguments. Restore validates the data and
+replays the definitions in order. No cache or generated code is read from
+the snapshot. Keep snapshot inputs trusted and bounded. Large joins and
+transitive closure can produce large results even from small definitions.
+
+Comparing snapshots traverses the data. Independently built runtime maps
+contain distinct block identities and compiled functions, so direct `=` on
+them is unsuitable for content comparison. Use `identical?` on a particular
+view result to check for reuse across an edit.
+
+Each snapshot stores its current facts. Keep the versions you need for
+history. There is no transaction-time column or built-in time travel log.
+
+Next, [write a query](queries.md) to find people by their attributes.
+
+## Schema and transaction reference
 
 An ID is a positive integer up to 4,294,967,295. Supply IDs yourself.
 A reference has the same representation. References may point to entities
@@ -42,33 +167,6 @@ maps, sets, lists and vectors of such values. Keep mutable JavaScript objects
 outside the database. Use ordinary EDN-readable identifiers and literals
 if you intend to serialise them as EDN.
 
-A missing fact has no row. `nil` is rejected. Zero and false are values.
-
-## Change the facts
-
-```clojure
-(def after
-  (d/db-with team
-    [[:db/retract 2 :teams :design]
-     [:db/add 2 :teams :research]
-     {:db/id 2 :active false}]))
-
-(d/pull after '[*] 2)
-;; => {:db/id 2 :name "Liv" :reports-to 1 :active false
-;;     :teams #{:platform :research}}
-
-(d/pull team [:teams] 2)
-;; => {:db/id 2 :teams #{:platform :design}}
-
-(vec (d/datoms after :reports-to))
-;; => [[2 1]]
-```
-
-Map transactions merge fields. Many-valued fields take a collection and
-add each element. `[:db/retract e a v]` removes one matching fact and
-`[:db/retract e a]` clears the attribute. To replace a collection, clear it
-and add its new values in the same transaction.
-
 `d/datoms` returns pairs in ascending entity ID order. A many-valued
 attribute has set semantics. The order of values within the same ID is
 unspecified. Sort those values explicitly for display if order matters.
@@ -78,9 +176,7 @@ reference facts. It sees edits earlier in the same transaction. Later
 edits can recreate the entity. Removing the last fact makes `pull` return
 `nil` unless some derived facts still describe the entity.
 
-Edits have an order. Uniqueness is checked on the final table, allowing two
-entities to swap account names. Mutating a derived attribute raises an error.
-Failed edits leave the original database usable.
+Derived attributes are read-only. Attempting to edit one raises an error.
 
 ### Load an initial batch
 
@@ -93,6 +189,7 @@ empty, unobserved database directly by column.
   (d/db-with db [[:db/add 1 :name "Kai"]
                  [:db/add 1 :active true]
                  {:db/id 2 :name "Liv" :reports-to 1}]))
+(d/pull imported [:name :reports-to] 2) ;; => {:db/id 2 :name "Liv" :reports-to 1}
 ```
 
 The loader validates every supplied value. A later addition replaces an
@@ -107,44 +204,3 @@ applies. Use `d/with` whenever you need a transaction report. A large input
 vector and the staging maps both occupy memory during loading. Batching
 the input into smaller transactions can limit peak memory at the cost of
 more work and additional observable states.
-
-## Inspect a transaction
-
-`d/with` returns a report. `d/db-with` returns only its `:db-after` value.
-
-| Key | Content |
-| --- | --- |
-| `:db-before` and `:db-after` | Immutable values. A batch with no net fact changes returns the original object. |
-| `:changes` | Attribute → {[entity value] signed-weight}. Includes derived attributes. |
-| `:view-changes` | View name → {tuple signed-weight}. Includes derived attributes and closure. |
-| `:work` | Per-visited-view stage delta sizes or reachability statistics. These count changes, not elapsed time. |
-
-A missing entry in either changes map means there was no observable change
-to that relation. Keeping a report keeps both database versions alive.
-
-## Save and restore
-
-```clojure
-(require '[cljs.reader :as reader])
-
-(def saved (pr-str (d/snapshot after)))
-(def recovered (d/restore (reader/read-string saved)))
-(= (d/snapshot after) (d/snapshot recovered)) ;; => true
-```
-
-The snapshot contains the base schema, sets of supplied pairs and the ordered
-view definitions with their scalar arguments. Restore validates the data and
-replays the definitions in order. No cache or generated code is read from
-the snapshot. Keep snapshot inputs trusted and bounded. Large joins and
-transitive closure can produce large results even from small definitions.
-
-Use the database value itself for cheap in-memory undo. Use `snapshot` for
-portable data, testing and comparing the same declared database content.
-This is a full traversal. Two independently constructed runtime maps contain
-different opaque block identities and compiled functions, so direct `=` on
-them is unsuitable for content comparison. `identical?` on a particular
-view result is the cheap test for reuse across an edit.
-
-The implementation stores the current facts for each snapshot. Retaining or
-persisting history is up to the application. There is no transaction-time
-column or built-in time travel log.

@@ -3,6 +3,7 @@
   (:require [re-frame2.dataflow :as d]
             [re-frame2.dataflow.flow :as flow]
             [re-frame2.dataflow.query :as q]
+            [re-frame2.dataflow.shared :as shared]
             [re-frame2.dataflow.transition :as transition]))
 
 ;; The binding lasts for a single synchronous computation, never for a frame.
@@ -16,19 +17,23 @@
    or after disposal. No facts, arguments or result tuples are returned."
   [reaction]
   (when-let [owner (.get owners reaction)]
-    (:stats @owner)))
+    (let [{:keys [stats db arrangements]} @owner]
+      (when stats (assoc stats :indexes (shared/describe db arrangements))))))
 
 (defn- release! [owner replacement]
   (let [state @owner]
     (vreset! owner replacement)
-    (when-let [db (:db state)] (transition/release! db))))
+    (when-let [db (:db state)]
+      (shared/release! db (:arrangements state))
+      (transition/release! db))))
 
 (defn- result [plan] (get-in plan [:projection :result]))
 
 (defn- build [db query inputs old]
-  ;; Keep only this plan's right-side indexes. The application may already
-  ;; have its own durable views, which are advanced independently by d/with.
-  (let [[prepared plan] (flow/prepare (assoc db :arrangements {}) query inputs)
+  ;; Select only indexes this plan reads. Each may already be maintained
+  ;; by the database or by a different reaction on the same source value.
+  (let [[prepared plan] (flow/prepare (assoc db :arrangements {}) query inputs
+                                      (shared/lookup db))
         prior (result (:plan old))
         plan (if (and prior (= prior (result plan)))
                (assoc-in plan [:projection :result] prior)
@@ -36,12 +41,16 @@
     {:db db :plan plan :arrangements (:arrangements prepared)
      :stats (-> (or (:stats old) {:builds 0 :advances 0 :skips 0})
                 (update :builds inc)
-                (dissoc :last-work))}))
+                (dissoc :last-work :last-batches))}))
 
 (defn- step [{:keys [db plan arrangements] :as old} next-db changes]
   (if (some #(contains? changes %) (:deps plan))
     (let [before (assoc db :arrangements arrangements)
-          after (reduce-kv q/maintain (assoc next-db :arrangements arrangements) changes)
+          prepared (assoc next-db :arrangements arrangements)
+          after (if (seq arrangements)
+                  (let [reuse (shared/lookup next-db)]
+                    (reduce-kv #(q/maintain %1 %2 %3 reuse) prepared changes))
+                  prepared)
           [next-plan _ work] (flow/advance before after plan changes)]
       (-> old
           (assoc :db next-db :plan next-plan :arrangements (:arrangements after))
@@ -56,13 +65,16 @@
         previous (:db old)]
     (if (identical? db previous)
       (result (:plan old))
-      (let [next-state (if-let [changes (and previous (transition/between previous db))]
-                         (step old db changes)
-                         ;; First read, undo, a restored database, or a jump over
-                         ;; multiple transactions. Never guess a delta from an ID.
+      (let [next-state (if-let [{:keys [changes span]} (and previous (transition/handoff previous db))]
+                         (assoc-in (step old db changes) [:stats :last-batches] span)
+                         ;; First read, undo, restore or an expired handoff.
+                         ;; Never guess a delta from an ID.
                          (assoc (build db query inputs old) :handler handler :inputs inputs))]
-        (transition/observe! db)
-        (release! owner next-state)
+        ;; Publish only after the whole query succeeds. Take the new
+        ;; references first since unchanged columns may be shared across edits.
+        (let [indexes (shared/retain! db (:arrangements next-state))]
+          (transition/observe! db)
+          (release! owner (assoc next-state :arrangements indexes)))
         (result (:plan next-state))))))
 
 (defn query

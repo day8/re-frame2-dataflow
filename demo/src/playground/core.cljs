@@ -40,7 +40,7 @@
         {:keys [db-after changes view-changes work]}
         (d/with old [(assoc patch :db/id selected)])
         node {:db db-after :changes changes :delta (:seniors view-changes)
-              :counts (get-in work [:seniors :stage-deltas] [0 0 0 0])
+              :counts (get-in work [:seniors :stage-deltas])
               :person selected :label label :parent current}]
     (assoc s :current (count versions) :versions (conj versions node))))
 
@@ -80,19 +80,46 @@
        "<b>" (if (pos? w) "+1" "−1") "</b>"
        "<span>[" id " " (if (= attr :salary) (cash v) (pr-str v)) "]</span></div>"))
 
-(defn render-edit! [{:keys [db parent changes delta counts] id :person} current]
-  (markup! "trace"
-           (str "<b>DB " parent " → " current " · Changes leaving each clause</b>"
-                "<div id='counts'>"
-                (apply str (map (fn [label n]
-                                  (str "<span class='" (when (pos? n) "hit")
-                                       "'><strong>" n "</strong>" label "</span>"))
-                                ["Team" "Salary" "Threshold" "Name"] counts))
-                "</div><p>Each number counts distinct changes after cancellation. "
-                (if (and (= 2 (second counts)) (zero? (nth counts 2)))
-                  "Both salaries pass. Their effects cancel before the name lookup."
-                  "A zero means this clause sent no changes to the next one.")
-                "</p>"))
+(defn- explanation [{:keys [db person changes delta]}]
+  (let [{:keys [name dept salary]} (d/pull db [:name :dept :salary] person)]
+    (cond
+      (:office changes)
+      "The city totals changed. The senior engineers query skipped this edit because it never reads office."
+
+      (seq delta)
+      (if (pos? (get delta [person name] 0))
+        (str name " now meets both conditions. The name lookup adds one result.")
+        (str name " no longer meets both conditions. One result leaves the view."))
+
+      (:dept changes)
+      (str name " earns less than $100,000 in either team. The threshold blocks the change.")
+
+      (= :sales dept)
+      (str name " works in Sales. Neither salary change joins with an Engineering ID.")
+
+      ;; This edit changed one engineer's salary without changing membership.
+      ;; The two zero-output cases have identical counts, but different causes.
+      (< salary 100000)
+      "Neither salary passes. The threshold rejects both changes before the name lookup."
+
+      :else
+      (str "Both salaries pass. After dropping the amount, −1 and +1 for ID "
+           person " cancel before the name lookup."))))
+
+(defn render-edit! [{:keys [parent changes delta counts] :as node} current]
+  (let [why (explanation node)]
+    (markup! "trace"
+             (str "<b>DB " parent " → " current "</b>"
+                  (when counts
+                    (str " · Changes leaving each clause<div id='counts'>"
+                         (apply str (map (fn [label n]
+                                           (str "<span class='" (when (pos? n) "hit")
+                                                "'><strong>" n "</strong>" label "</span>"))
+                                         ["Team" "Salary" "Threshold" "Name"] counts))
+                         "</div><p>Each number counts distinct changes after cancellation.</p>"))
+                  "<p id='trace-why'></p>"))
+    (text! "trace-why" why)
+    (text! "why" why))
   (text! "transition" (str "DB " parent " → " current))
   (text! "changes-caption" "−1 removes a fact. +1 adds one.")
   (markup! "change-set"
@@ -103,17 +130,7 @@
                 "<div class='arrow' aria-hidden='true'>↓</div><p class='tag'>:seniors</p>"
                 (if (seq delta)
                   (apply str (map (partial signed-row :seniors) (sort-by val delta)))
-                  "<div class='difference zero'><b>0</b>No rows changed</div>")))
-  (let [employee (:name (person db id))
-        added? (pos? (get delta [id employee] 0))
-        matches? (contains? (d/view db :seniors) [id employee])]
-    (text! "why"
-           (cond
-             (:office changes) "An office move updates the city totals. The engineers query never reads the office column."
-             (seq delta) (str employee (if added? " now meets both conditions."
-                                          " no longer meets both conditions."))
-             matches? (str employee " still qualifies. The same ID and name cancel out when we subtract the old row and add the new one.")
-             :else (str employee " was outside the view before this edit and remains outside it.")))))
+                  "<div class='difference zero'><b>0</b>No rows changed</div>"))))
 
 (defn condition-row [label pass?]
   (str "<div class='condition'><span>" label "</span><b class='"

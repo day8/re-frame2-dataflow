@@ -3,6 +3,7 @@
   (:require [cljs.test :refer-macros [deftest is]]
             [re-frame2.dataflow :as d]
             [re-frame2.dataflow.live :as live]
+            [re-frame2.dataflow.shared :as shared]
             [re-frame2.dataflow.transition :as transition]))
 
 (defn- reaction [compute]
@@ -25,7 +26,7 @@
       (d/materialise :eligible
                      '[:find ?e ?t :where [?e :bonus ?b] [(>= ?b 4)] [?e :team ?t]])))
 
-(deftest live-private-indexes-and-durable-sources
+(deftest live-indexes-and-durable-sources
   (let [db (example)]
     (doseq [query ['[:find ?e ?peer :where [?e :team ?t] [?peer :team ?t] [(not= ?e ?peer)]]
                    '[:find ?e ?peer :where [?e :team ?t] [(:view :eligible) ?peer ?t]]
@@ -80,3 +81,157 @@
     (is (nil? (transition/between db broken)))
     (is (= answer (read! db)))
     (close!)))
+
+(def ^:private by-team '[:find ?e :in $ ?t :where [?e :team ?t]])
+
+(defn- on-team [t]
+  (let [handler (live/query [] by-team)]
+    (reaction #(handler % [:team t]))))
+
+(defn- readers [r] (get-in (live/status r) [:indexes 0 :readers]))
+(defn- team-index [db] ((shared/lookup db) :team [1]))
+
+(deftest shared-by-relation-and-key-until-final-release
+  (let [db (example)
+        [a close-a!] (on-team "A")
+        [b close-b!] (on-team "B")]
+    (is (= #{[1] [2]} (a db)))
+    (let [first-index (team-index db)
+          sibling (d/db-with db [{:db/id 2 :other true}])]
+      (is (= #{[3]} (b sibling)))
+      (is (identical? first-index (team-index sibling)))
+      (is (= 2 (readers a) (readers b)))
+      (let [left (d/db-with db [{:db/id 1 :team "B"}])
+            right (d/db-with sibling [{:db/id 3 :team "A"}])]
+        (is (= #{[2]} (a left)))
+        (is (= 1 (readers a) (readers b)))
+        (is (= #{} (b right)))
+        (is (nil? (team-index db)))
+        (is (not (identical? (team-index right) (team-index left))))
+        (is (= #{[1] [3]} (b left)))
+        (is (nil? (team-index right)))
+        (is (= 2 (readers a)))
+        (close-b!)
+        (is (= 1 (readers a)))
+        (close-a!)
+        (is (nil? (team-index left)))))))
+
+(deftest durable-and-explicit-indexes-do-not-need-a-private-copy
+  (let [db (d/materialise (example) :a by-team "A")
+        [read! close!] (on-team "B")
+        child (do (is (= #{[3]} (read! db)))
+                  (d/db-with db [{:db/id 2 :team "B"}]))]
+    (is (= #{[2] [3]} (read! child)))
+    (is (= [{:owner :database :keys 2}] (:indexes (live/status read!))))
+    (is (= #{[1]} (d/view child :a)))
+    (let [detached (d/drop-view child :a)]
+      (is (= #{[2] [3]} (read! detached)))
+      (is (= 1 (readers read!)))
+      (close!)
+      (is (nil? (team-index detached)))
+      (is (some? (team-index child)))))
+  (let [db (d/empty-db {:team {:type :string :index? true}})
+        [read! close!] (on-team "A")]
+    (is (= #{} (read! db)))
+    (is (= [] (:indexes (live/status read!))))
+    (close!)))
+
+(deftest different-keys-on-one-named-relation
+  (let [db (example)
+        team (live/query [] '[:find ?e :in $ ?t :where [(:view :eligible) ?e ?t]])
+        person (live/query [] '[:find ?t :in $ ?e :where [(:view :eligible) ?e ?t]])
+        [a close-a!] (reaction #(team % [:q "A"]))
+        [b close-b!] (reaction #(person % [:p 3]))]
+    (is (= #{[2]} (a db)))
+    (is (= #{["B"]} (b db)))
+    (is (= 1 (readers a) (readers b)))
+    (close-a!)
+    (is (nil? ((shared/lookup db) :eligible [1])))
+    (is (some? ((shared/lookup db) :eligible [0])))
+    (close-b!)
+    (is (nil? ((shared/lookup db) :eligible [0])))))
+
+(deftest failed-activation-does-not-acquire-an-index
+  (let [db (example)
+        handler (live/query [] '[:find ?x :in $ ?t :where [?e :team ?t] [(/ ?e 0) ?x]])
+        [read! close!] (reaction #(handler % [:fail "A"]))]
+    (is (thrown? js/Error (read! db)))
+    (is (nil? (team-index db)))
+    (is (nil? (live/status read!)))
+    (close!)))
+
+(deftest catch-up-is-bounded-and-branch-local
+  (let [db (example)
+        [a close-a!] (on-team "A")
+        [b close-b!] (on-team "B")
+        initial (a db)]
+    (is (= #{[3]} (b db)))
+    (let [child (d/db-with db [{:db/id 1 :team "B"}])
+          _ (is (= #{[1] [3]} (b child)))
+          reverted (d/db-with child [{:db/id 1 :team "A"}])
+          fork (d/db-with child [{:db/id 2 :team "B"}])]
+      (is (= {} (transition/between db reverted)))
+      (is (identical? initial (a reverted)))
+      (is (= 2 (:last-batches (live/status a))))
+      (is (= 1 (:skips (live/status a))))
+      (is (= #{[1] [2] [3]} (b fork)))
+      (is (= 1 (:last-batches (live/status b))))
+      (is (= #{} (a fork)))
+      (is (= 2 (:builds (live/status a))))
+      (is (= 2 (readers b)))
+      (let [versions (vec (reductions (fn [d i] (d/db-with d [{:db/id 1 :team (str i)}]))
+                                      fork (range 9)))]
+        (is (= #{} (a (versions 8))))
+        (is (= 8 (:last-batches (live/status a))))
+        (is (= #{[2] [3]} (b (versions 9))))
+        (is (= 2 (:builds (live/status b))))
+        (is (nil? (transition/between fork (versions 8))))))
+    (close-a!)
+    (close-b!)))
+
+(deftest skipped-updates-cross-empty-state-and-honour-the-edit-budget
+  (let [db (d/db-with (d/empty-db {:team {:type :string}}) [{:db/id 1 :team "A"}])
+        [a close!] (on-team "A")]
+    (is (= #{[1]} (a db)))
+    (let [cleared (d/db-with db [[:db/retractEntity 1]])
+          added (d/db-with cleared [{:db/id 2 :team "A"}])]
+      (is (= #{[2]} (a added)))
+      (is (= 2 (:last-batches (live/status a))))
+      (let [large (d/db-with added (mapv #(hash-map :db/id % :team "A") (range 3 260)))
+            last-db (d/db-with large [[:db/retractEntity 3]])]
+        (is (some? (transition/between added large)))
+        (is (nil? (transition/between added last-db)))
+        (is (= (d/q by-team last-db "A") (a last-db)))
+        (is (= 2 (:builds (live/status a))))
+        (close!)
+        (is (not (transition/observed? last-db)))))))
+
+(deftest staggered-readers-of-a-changing-named-view
+  ;; A shared right-side lookup has different left bindings in each plan.
+  ;; Compare skipped batches and branched history against fresh evaluations.
+  (let [q '[:find ?e ?peer :in $ ?minimum
+            :where [?e :salary ?s] [(>= ?s ?minimum)] [?e :team ?t]
+                   [(:view :eligible) ?peer ?t] [(not= ?e ?peer)]]
+        handler (live/query [] q)
+        [fast release-fast!] (reaction #(handler % [:eligible 20]))
+        [slow release-slow!] (reaction #(handler % [:eligible 40]))
+        start (example)]
+    (is (= (d/q q start 20) (fast start)))
+    (is (= (d/q q start 40) (slow start)))
+    (let [end (reduce
+               (fn [parent i]
+                 (let [db (if (zero? (mod i 23)) start parent)
+                       child (d/db-with db [{:db/id (inc (mod i 7))
+                                             :team (if (odd? i) "A" "B")
+                                             :salary (+ 10 (mod (* i 13) 47))}])]
+                   (is (= (d/q q child 20) (fast child)))
+                   (when (zero? (mod i 5))
+                     (is (= (d/q q child 40) (slow child)))
+                     (is (= 2 (readers slow) (readers fast))))
+                   child))
+               start (range 101))]
+      (is (= 5 (:last-batches (live/status slow))))
+      (release-fast!)
+      (is (= 1 (readers slow)))
+      (release-slow!)
+      (is (nil? ((shared/lookup end) :eligible [1]))))))

@@ -100,8 +100,9 @@
 
 (defn prepare
   "Compile and seed one query against this snapshot, with its right-side indexes."
-  [db query inputs]
-  (let [plan (q/compile-query db query inputs)
-        prepared (q/arrange db (:steps plan))
-        [loaded] (advance nil prepared plan {})]
-    [prepared loaded]))
+  ([db query inputs] (prepare db query inputs nil))
+  ([db query inputs reuse]
+   (let [plan (q/compile-query db query inputs)
+         prepared (q/arrange db (:steps plan) reuse)
+         [loaded] (advance nil prepared plan {})]
+     [prepared loaded])))

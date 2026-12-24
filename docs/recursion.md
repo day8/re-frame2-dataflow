@@ -1,13 +1,21 @@
 # Reachability as a derived attribute
 
-Suppose a user follows two people who both follow the same writer. Who can
-the user reach by following one or more links? If they unfollow one person,
-does the writer disappear?
+User 1 follows two people who both follow the same writer, user 4.
+If user 1 unfollows one person, can they still reach the writer?
 
-`closure` answers this question for a directed graph. It takes a database,
-a new attribute name and a source attribute of type `:ref`. The source may
-have one or many values per entity. The derived attribute is read-only and
-always has many values.
+```text
+1 → 2 → 4
+1 → 3 → 4
+```
+
+[Start a ClojureScript REPL](../README.md#start-here) and run the blocks
+in order. An arrow means “follows”. Each `:db/add` below records one arrow.
+
+## Follow one or more links
+
+The `:follows` attribute holds direct links. `d/closure` follows those links
+as far as they go and maintains the destinations in a new, read-only
+attribute called `:reachable`. Compare the two sets for user 1.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
@@ -20,26 +28,62 @@ always has many values.
                   [:db/add 3 :follows 4]])
       (d/closure :reachable :follows)))
 
-(:reachable (d/pull network '[*] 1))
-;; => #{2 3 4}
-
-(def edited (d/db-with network [[:db/retract 1 :follows 2]]))
-(:reachable (d/pull edited '[*] 1))
-;; => #{3 4}
+(d/pull network '[*] 1) ;; => {:db/id 1 :follows #{2 3} :reachable #{2 3 4}}
 ```
 
-The second route through 3 keeps 4 in the result. Removing both direct links
-would leave 1 without a `:reachable` entry. The earlier database still has
-both links. You can use the derived attribute in a query like any other
-reference.
+The writer appears once even though there are two routes. The source
+attribute must be a reference (`:ref`) and may have one or many values
+per entity. The derived attribute always allows multiple destinations.
+
+## Break one route, then the other
+
+Predict which destinations disappear when user 1 unfollows user 2. Check
+the transaction report for the pairs removed from `:reachable`.
+
+```clojure
+(def report (d/with network [[:db/retract 1 :follows 2]]))
+(def edited (:db-after report))
+(get-in report [:changes :reachable]) ;; => {[1 2] -1}
+(:reachable (d/pull edited '[*] 1)) ;; => #{3 4}
+```
+
+The route through 3 still reaches 4. Now remove that last link from 1.
+With no outgoing links and no other facts about user 1, `d/pull` returns
+`nil`. The original database still has both links.
+
+```clojure
+(def isolated (d/db-with edited [[:db/retract 1 :follows 3]]))
+(d/pull isolated '[*] 1) ;; => nil
+(:follows (d/pull network '[*] 1)) ;; => #{2 3}
+```
 
 ## Cycles
 
-Each pair appears once regardless of the number of routes between its
-endpoints. A path must have at least one edge. Adding `[4 :follows 1]` to
-the edited network closes a cycle through 1, 3 and 4. Each of these three
-users can now reach themselves. To exclude the starting user from a query
-result, add a `not=` predicate between the two IDs.
+Start again from `edited`, where user 1 still follows 3. What changes if
+the writer follows user 1 back?
+
+```clojure
+(def cycle-db (d/db-with edited [[:db/add 4 :follows 1]]))
+(:reachable (d/pull cycle-db '[*] 1)) ;; => #{1 3 4}
+```
+
+A path must have at least one link. Now `1 → 3 → 4 → 1` brings user 1 back
+to the start. If you only want other people, use a [query](queries.md)
+that excludes the starting ID. Pass user 1 as the `?start` input.
+
+```clojure
+(def others
+  '[:find ?end
+    :in $ ?start
+    :where [?start :reachable ?end]
+           [(not= ?start ?end)]])
+
+(d/q others cycle-db 1) ;; => #{[3] [4]}
+(d/q others isolated 1) ;; => #{}
+```
+
+Each query returns a set of result rows. For the isolated user there
+are no matches, so you get an empty set.
 
 ## How a transaction updates the result
 

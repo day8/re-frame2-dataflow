@@ -1,10 +1,13 @@
-{:source-paths ["src" "test" "demo/src" "bench"]
+{:source-paths ["src" "test" "demo/src" "bench" "out/tutorial-src"]
  :dev-http {8097 "demo/public"}
  :builds
  {:test {:target :node-test
          :output-to "out/tests.js"
          :ns-regexp "-test$"
          :compiler-options {:warnings-as-errors true}}
+  :tutorial {:target :node-script
+             :output-to "out/tutorial.js"
+             :main lesson.runner/main}
   :demo {:target :browser
          :output-dir "demo/public/js"
          :asset-path "./js"

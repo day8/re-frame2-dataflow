@@ -183,24 +183,29 @@
 (defn arrange
   "Build each required lookup once. Attributes already sorted by E or
    indexed by V use their native access path."
-  [db steps]
-  (reduce (fn [d {:keys [access source cols right-key]}]
-            (if (and (= access :arranged) (not (get-in d [:arrangements source cols])))
-              (let [index (reduce #(alter-index %1 (right-key %2) %2 1)
-                                  {} (rows d source))]
-                (assoc-in d [:arrangements source cols] index))
-              d))
-          db steps))
+  ([db steps] (arrange db steps nil))
+  ([db steps reuse]
+   (reduce (fn [d {:keys [access source cols right-key]}]
+             (if (and (= access :arranged) (not (get-in d [:arrangements source cols])))
+               (let [index (or (when reuse (reuse source cols))
+                               (reduce #(alter-index %1 (right-key %2) %2 1)
+                                       {} (rows d source)))]
+                 (assoc-in d [:arrangements source cols] index))
+               d))
+           db steps)))
 
-(defn maintain [db source delta]
-  (if-let [indexes (get-in db [:arrangements source])]
-    (assoc-in db [:arrangements source]
-              (reduce-kv
-               (fn [m cols index]
-                 (assoc m cols
-                        (reduce-kv #(alter-index %1 (mapv %2 cols) %2 %3) index delta)))
-               {} indexes))
-    db))
+(defn maintain
+  ([db source delta] (maintain db source delta nil))
+  ([db source delta reuse]
+   (if-let [indexes (get-in db [:arrangements source])]
+     (assoc-in db [:arrangements source]
+               (reduce-kv
+                (fn [m cols index]
+                  (assoc m cols
+                         (or (when reuse (reuse source cols))
+                             (reduce-kv #(alter-index %1 (mapv %2 cols) %2 %3) index delta))))
+                {} indexes))
+     db)))
 
 (defn candidates [db {:keys [source access cols scan-filter]} key]
   (let [t (get-in db [:tables source])
