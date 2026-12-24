@@ -3,10 +3,11 @@
   The reference implementation has no indexes, query interpreter or deltas."
   (:require [cljs.test :refer-macros [deftest is testing]]
             [clojure.set :as set]
+            [clojure.string :as str]
             [re-frame2.dataflow :as d]))
 
 (def ^:private schema
-  {:name   {:type :string}
+  {:name   {:type :string :block-size 3}
    :salary {:type :int}
    :dept   {:type :keyword :index? true}
    :tags   {:type :keyword :many? true :index? true}})
@@ -18,6 +19,10 @@
   [[:seniors
     '[:find ?e ?name :where [?e :dept :engineering] [?e :salary ?s]
       [(>= ?s 100000)] [?e :name ?name]]]
+   [:names '[:find ?name (count ?e) :where [?e :name ?name]]]
+   [:shared-names '[:find ?n :where [(:view :names) ?n ?k] [(> ?k 1)]]]
+   [:name-starts-a '[:find ?e :where [?e :name ?n] [(starts-with? ?n "A")]]]
+   [:tag-counts '[:find ?t (count-distinct ?e) :where [?e :tags ?t]]]
    [:senior-tags
     '[:find ?name ?t :where [(:view :seniors) ?e ?name] [?e :tags ?t]]]
    [:high
@@ -56,6 +61,7 @@
                                        v (if (= a :tags) (:tags row) [(a row)])]
                                    [e v]))]))
         twice (set (for [[e row] rows] [e (* (:salary row) 2)]))
+        by-name (frequencies (map :name people))
         seniors (filter #(and (= :engineering (:dept %))
                               (>= (:salary %) 100000)) people)]
     {:rows rows
@@ -63,6 +69,10 @@
      :views
      {:doubled twice
       :seniors (set (for [p seniors] [(:db/id p) (:name p)]))
+      :names (set (map vec by-name))
+      :shared-names (set (for [[n k] by-name :when (> k 1)] [n]))
+      :name-starts-a (set (for [[e p] rows :when (str/starts-with? (:name p) "A")] [e]))
+      :tag-counts (set (map vec (frequencies (mapcat :tags people))))
       :senior-tags (set (for [p seniors t (:tags p)] [(:name p) t]))
       :high (set (for [p people :when (> (:salary p) 100000)] [(:name p)]))
       :tag-pairs (set (for [p people x (:tags p) y (:tags p)] [x y]))
@@ -144,14 +154,21 @@
       :name {:db/id e :name (pick names)}
       :tag [(pick [:db/add :db/retract]) e :tags (pick [:a :b :c])])))
 
+(defn- history-steps []
+  (let [n (js/Number (or (aget (.-env js/process) "DATAFLOW_HISTORY_STEPS") 48))]
+    (when-not (and (js/Number.isSafeInteger n) (<= 48 n))
+      (throw (ex-info "Expected a positive history length of at least 48" {})))
+    n))
+
 (deftest replay-branching-history
   (doseq [seed [73 517 1639]]
-    (let [pick (sampler seed)
+    (let [steps (history-steps)
+          pick (sampler seed)
           initial (mapv (fn [e] {:db/id e :name (pick names)
                                  :dept (pick departments) :salary (pick salaries)})
                         staff)]
       (loop [history [(world initial)] i 1]
-        (if (> i 48)
+        (if (> i steps)
           (testing (str "Re-read all snapshots after later edits, seed " seed)
             (run! check-snapshot history))
           (let [parent (if (zero? (mod i 5)) (pick (range (dec i))) (dec i))

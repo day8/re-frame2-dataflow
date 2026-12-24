@@ -23,6 +23,25 @@ The checks use several different sources of evidence.
   branches, undo and reset at two viewport widths using the actual release
   bundle.
 
+## Repeat a longer branching history
+
+After `npm run test:release`, run the same compiled checks with a longer
+history. The default is 48 transactions per seed. The example below runs
+1,024 per seed for three fixed seeds. In PowerShell, set the environment
+variable in the current process before invoking Node.
+
+```sh
+DATAFLOW_HISTORY_STEPS=1024 node out/tests.js
+```
+
+Every fifth transaction branches from an older snapshot. The reference
+model computes headcounts by name and tag, shared names,
+prefix matches, payroll and joins from plain employee maps. The checks
+compare each transaction's signed changes, view contents, fresh queries
+and result identity, then read every earlier snapshot again. The history
+deliberately keeps the old states live, so memory consumption grows with
+the step count.
+
 ## Reproduce the benchmark
 
 ```sh
@@ -156,6 +175,36 @@ This workload favours repeated labels. A unique group per row still needs
 one output tuple per row. The sub-millisecond values are close to the
 browser clock's resolution. Compare the amount of work as well as elapsed
 time. These results say nothing about unrestricted joins or rendering.
+
+## Replacing 128 values in one transaction
+
+The browser fixture also submits the same 128 changes as a single
+transaction. It compares the complete logical snapshot with the result of
+the individual edits before timing. Both use exactly the same IDs and
+values. This workload touches all 32 blocks without changing their entity
+positions, the set of team labels or the uniqueness of profile paths.
+
+Two independent runs of five alternating pairs compared
+[93ae107](https://github.com/day8/re-frame2-dataflow/tree/93ae107) with
+block-level replacement. Each cell gives the two medians in milliseconds.
+
+| Changes in one transaction | Earlier | Block replacements | Typed bytes retained by parent and child, earlier → later |
+| --- | ---: | ---: | ---: |
+| Team labels | 8.6 / 7.3 | 2.2 / 2.1 | 163,840 → 98,304 |
+| Profile paths | 11.3 / 10.4 | 1.8 / 1.6 | 131,072 → 65,536 |
+| Salaries | 6.2 / 6.8 | 1.4 / 1.3 | 262,144 → 196,608 |
+
+Each case saves 65,536 bytes of ID buffers. The team case also shares its
+512 dictionary entries. Both versions retain 32,768 profile string slots.
+The speedup applies to batched replacements. For 128 separate path edits
+the first comparison went from 1.9 to 2.3 ms and the second from 1.9 to
+1.9 ms. Separate team edits took 3.1 / 2.6 ms before and 3.0 / 2.9 ms
+after. These results do not establish an improvement for individual writes.
+
+Use a batch when its changes form one logical transaction. Separate
+transactions publish intermediate states, which can be important to the
+application. The end-state equality check applies to this particular
+fixture. It cannot justify combining arbitrary transactions.
 
 ## When to materialise
 

@@ -219,8 +219,16 @@ A replacement of a single value can share the entire E column. Switching
 one of several occurrences of a label to another existing label copies only
 the code vector. Renaming the only occurrence to a new spelling copies only
 the dictionary or direct string array. Numeric replacements copy only V.
-The parent keeps every original buffer. If dictionary size changes or the
-edit changes the shape of the table, the normal path is as follows.
+The parent keeps every original buffer.
+
+The same sharing applies to several replacements in one block when each
+addition replaces a different single-row entity, all the old codes remain
+in use and no new code is needed. Direct strings must remain distinct.
+The engine copies the changed vector once for the whole batch. Equal
+numbers of additions and retractions alone would be insufficient. Removing
+one row each from two entities and adding two rows to the first changes E.
+
+If the checks fail, the engine packs that block again.
 
 1. Route all differences against the **parent's** block boundaries. A child
    can have different boundaries after removing the first entity of a block.

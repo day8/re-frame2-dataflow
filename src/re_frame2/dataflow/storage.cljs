@@ -397,21 +397,44 @@
           (and sole? (= code -1)) (Block. es vs (changed-copy dict old v))
           (and (not sole?) (>= code 0)) (Block. es (changed-copy vs i code) dict))))))
 
-(defn- replace-one [table delta]
-  ;; The effective delta must retract and add at the same E. Do not assume
-  ;; one row per entity, even when a caller supplies an unindexed table.
-  (when (= 2 (count delta))
-    (let [[[[e x] w] [[other y] z]] (seq delta)]
-      (when (and (= e other) (= w (- z)))
-        (let [[old v] (if (neg? w) [x y] [y x])
-              [start token] (floor-entry (:blocks table) e)
-              ^Block b (block token)
-              es (.-es b)
-              i (lower-bound es e)]
-          (when (and (or (= (inc i) (length b)) (not= e (aget es (inc i))))
-                     (= old (value-at b i)))
-            (when-let [replacement (replace-value b i v)]
-              (assoc-in table [:blocks start] (seal replacement)))))))))
+(defn- replacement-site [^Block b delta e]
+  ;; An existing entity with a single row, effectively retracted here.
+  (let [es (.-es b)
+        i (lower-bound es e)]
+    (when (and (= e (aget es i)) (not= e (aget es (inc i)))
+               (= -1 (get delta [e (value-at b i)])))
+      i)))
+
+(defn- replace-batch [^Block b additions delta]
+  ;; All additions must replace different retracted rows. Any ambiguity or
+  ;; change in dictionary size sends the original batch to the packer.
+  (let [es (.-es b)
+        vs (.-vs b)
+        dict (.-dictionary b)
+        codes (when (and dict vs) (zipmap (array-seq dict) (range)))
+        seen (js/Set.)
+        out (.slice (or vs dict))]
+    (loop [j 0]
+      (if (< j (alength additions))
+        (let [[e v] (aget additions j)
+              i (replacement-site b delta e)
+              x (if codes (get codes v) v)]
+          (when (and (some? i) (some? x) (not (.has seen i)))
+            (.add seen i)
+            (aset out i x)
+            (recur (inc j))))
+        ;; Every old code must remain in use. Direct strings must stay
+        ;; distinct. These are the same check on the number of values.
+        (when (or (nil? dict) (= (alength dict) (.-size (js/Set. out))))
+          (if vs (Block. es out dict) (Block. es nil out)))))))
+
+(defn- replacement [b additions removed delta]
+  (when (= removed (alength additions))
+    (if (= removed 1)
+      (let [[e v] (aget additions 0)]
+        (when-some [i (replacement-site b delta e)]
+          (replace-value b i v)))
+      (replace-batch b additions delta))))
 
 (defn- changes-by-block
   "Route against the original boundaries. A deletion may change a block's
@@ -423,27 +446,30 @@
       (fn [m [e :as pair] w]
         (let [k (or (when first-key (first (floor-entry blocks e))) first-key)
               group (get m k)
-              bucket (or group (array))]
-          (when (pos? w) (.push bucket pair))
+              bucket (or group #js [(array) 0])]
+          (if (pos? w)
+            (.push (aget bucket 0) pair)
+            (aset bucket 1 (inc (aget bucket 1))))
           (if group m (assoc! m k bucket))))
       (transient {}) delta))))
 
-(defn- rewrite [t k additions delta]
-  (if-let [token (get (:blocks t) k)]
-    (let [^Block b (block token)
-          n (length b)]
-      ;; Only the new rows are mutable. Reuse this transaction-local array to
-      ;; gather survivors, sort by E, then seal new buffers for the snapshot.
-      (dotimes [i n]
-        (let [pair (row-at b i)]
-          (when-not (contains? delta pair)
-            (.push additions pair))))
-      (pack (-> t
-                (update :blocks dissoc k)
-                (update :rows - n)
-                (update :bytes - (block-bytes b)))
-            additions))
-    (pack t additions)))
+(defn- rewrite [t k bucket delta]
+  (let [additions (aget bucket 0)]
+    (if-let [token (get (:blocks t) k)]
+      (let [^Block b (block token)]
+        (if-let [patched (replacement b additions (aget bucket 1) delta)]
+          (assoc-in t [:blocks k] (seal patched))
+          (do
+            ;; Only the transaction-local additions array is mutable.
+            (dotimes [i (length b)]
+              (let [pair (row-at b i)]
+                (when-not (contains? delta pair) (.push additions pair))))
+            (pack (-> t
+                      (update :blocks dissoc k)
+                      (update :rows - (length b))
+                      (update :bytes - (block-bytes b)))
+                  additions))))
+      (pack t additions))))
 
 (defn apply-delta
   "Apply a map from [e v] to +1 or -1. The transaction layer guarantees
@@ -452,9 +478,8 @@
   [table delta]
   (if (empty? delta)
     table
-    (let [next-table (or (replace-one table delta)
-                         (reduce-kv (fn [t k adds] (rewrite t k adds delta))
-                                    table (changes-by-block (:blocks table) delta)))]
+    (let [next-table (reduce-kv (fn [t k bucket] (rewrite t k bucket delta))
+                                table (changes-by-block (:blocks table) delta))]
       (if-some [index (:index table)]
         (assoc next-table :index (reduce-kv amend-index index delta))
         next-table))))

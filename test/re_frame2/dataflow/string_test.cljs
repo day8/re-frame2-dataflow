@@ -42,6 +42,29 @@
 (def projects '[:find ?e ?s :in $ ?piece :where [?e :label ?s] [(includes? ?s ?piece)]])
 (def ends '[:find ?e :in $ ?piece :where [?e :label ?s] [(ends-with? ?s ?piece)]])
 
+(deftest replace-in-batches-without-copying-unchanged-columns
+  (let [initial (load-labels 4 ["a" "b" "a" "b" "e" "f" "g" "h"])
+        edits [[:db/add 1 :label "b"] [:db/add 2 :label "a"]
+               [:db/add 6 :label "h"] [:db/add 8 :label "f"]]
+        child (d/db-with initial edits)
+        merged (d/db-with initial [[:db/add 1 :label "b"] [:db/add 3 :label "b"]
+                                   [:db/add 5 :label "f"] [:db/add 6 :label "g"]])
+        split (d/db-with initial [[:db/add 1 :label "u"] [:db/add 3 :label "v"]])]
+    (is (= {:blocks 4 :buffers 4 :bytes 40 :dictionary-entries 10}
+           (d/retained-info [initial child] :label)))
+    (is (= ["b" "a" "a" "b" "e" "h" "g" "f"] (mapv second (d/datoms child :label))))
+    (is (= ["b" "b" "b" "b" "f" "g" "g" "h"] (mapv second (d/datoms merged :label))))
+    (is (= ["u" "b" "v" "b" "e" "f" "g" "h"] (mapv second (d/datoms split :label))))
+    (is (= ["a" "b" "a" "b" "e" "f" "g" "h"] (mapv second (d/datoms initial :label))))))
+
+(deftest equal-delta-sizes-need-not-be-replacements
+  (let [start (-> (d/empty-db {:label {:type :string :many? true}})
+                  (d/db-with [[:db/add 1 :label "a"] [:db/add 2 :label "b"]]))
+        child (d/db-with start [[:db/retract 1 :label "a"] [:db/retract 2 :label "b"]
+                                [:db/add 1 :label "c"] [:db/add 1 :label "d"]])]
+    (is (= #{[1 "c"] [1 "d"]} (set (d/datoms child :label))))
+    (is (nil? (d/pull child [:label] 2)))))
+
 (deftest widen-and-narrow-on-a-branch
   (let [labels (mapv #(str "id/" (mod % 256)) (range 258))
         before (d/materialise (load-labels 512 labels) :ids starts "new")
