@@ -8,6 +8,18 @@
   (d/db-with (d/empty-db {:label {:type :string :block-size size}})
              (mapv (fn [e s] [:db/add e :label s]) (iterate inc 1) strings)))
 
+(deftest inspect-one-block
+  (let [db (load-labels 3 ["a" "b" "a" "z" "y" "x"])
+        copy (d/string-block db :label 2)]
+    (is (= {:entities [1 2 3] :strings ["a" "b"] :codes [0 1 0]} copy))
+    (is (every? vector? (vals copy)))
+    (is (= {:entities [4 5 6] :strings ["z" "y" "x"] :codes nil}
+           (d/string-block db :label 6)))
+    (is (nil? (d/string-block db :label 7)))
+    (is (nil? (d/string-block (d/db-with db [[:db/retract 2 :label]]) :label 2)))
+    (is (thrown? js/Error (d/string-block db :label 0)))
+    (is (thrown? js/Error (d/string-block (d/empty-db {:n {:type :int}}) :n 2)))))
+
 (deftest identity-codes-and-changes-in-cardinality
   (let [parent (load-labels 4 ["a" "b" "c" "d"])
         rename (d/db-with parent [[:db/add 1 :label "e"]])

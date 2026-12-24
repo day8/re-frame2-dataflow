@@ -186,6 +186,20 @@
           result)))
     #{}))
 
+(defn string-block
+  "Inspect the block containing this entity. Copy into persistent values so
+   code and dictionary arrays cannot escape. Direct strings have no codes."
+  [{:keys [type blocks]} e]
+  (when-not (and (= type :string) (js/Number.isInteger e) (<= 1 e 4294967295))
+    (throw (ex-info "Expected a string attribute and a positive uint32 ID" {})))
+  (when-let [[_ token] (floor-entry blocks e)]
+    (let [^Block b (block token)
+          es (.-es b)]
+      (when (= e (aget es (lower-bound es e)))
+        {:entities (vec (array-seq es))
+         :strings (vec (array-seq (.-dictionary b)))
+         :codes (when-some [vs (.-vs b)] (vec (array-seq vs)))}))))
+
 (defn- row-at [^Block b i]
   [(aget (.-es b) i) (value-at b i)])
 

@@ -185,6 +185,14 @@ has the offset into E. A prefix search must still examine each path. The
 choice is local to a block, so both layouts can coexist in one table.
 If you often look up a single exact value, consider `:index? true`.
 
+To inspect a small example, `(d/string-block staff :name 102)` returns
+`{:entities [102 103 104] :strings ["Maya" "Nora" "Eli"] :codes nil}`.
+When names repeat, `:codes` is a vector of offsets into `:strings`. This
+diagnostic copies the whole block containing the requested entity into
+persistent values. It returns `nil` for an absent fact. Use `d/pull` for
+ordinary entity reads. Code numbers are private to a block and can change
+when it is rewritten.
+
 ## Reading
 
 A lookup finds the last block whose first ID is less than or equal to the

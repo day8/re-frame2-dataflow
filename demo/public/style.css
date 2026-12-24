@@ -137,7 +137,56 @@ dialog p { margin: 14px 0 }
 #counts strong { display: block; font-size: 20px }
 pre { background: #f0f4fd; color: #133066; padding: 16px; border-radius: 9px; font-size: 14px; overflow: auto }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+a, summary { color: var(--blue); font-weight: 600; font-size: 14px; text-underline-offset: .24em }
+.hero a { display: inline-block; margin-top: 8px }
+#columns {
+  scroll-margin-top: 18px; margin: 18px 0 56px; padding: clamp(18px, 3vw, 36px);
+  border-radius: 19px; border: 1px solid var(--line); background: white;
+}
+#columns .eyebrow { margin: 0 }
+#column-title { font: normal clamp(32px, 3.35vw, 48px)/1.08 Georgia, serif; margin-top: 10px; letter-spacing: -.04em }
+.column-controls, #office-actions, .column-controls label, .switch, .column-summary { display: flex; align-items: center; gap: 12px }
+.column-controls { margin: 20px 0; flex-wrap: wrap; padding: 12px; background: #f3f5f9; border-radius: 13px; gap: 18px }
+.column-controls label { font-size: 14px; font-weight: 600; flex-wrap: wrap }
+.column-controls input { width: 12em; font: 16px var(--mono); border-radius: 7px; color: var(--ink); border: 1px solid #afbacd; padding: 9px 12px }
+.column-controls .mono { margin-left: auto; font-size: 13px; color: var(--muted) }
+.switch { background: #dfe5f0; border-radius: 9px; padding: 4px; gap: 2px }
+.switch button { padding: 7px 17px; border-radius: 6px; font-size: 14px }
+.switch button[aria-pressed=true] { color: var(--blue); background: white; box-shadow: 0 1px 3px #16243c21 }
+#columns h3 { font-size: 15px; margin: 20px 0 8px }
+#columns .grid { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px }
+.grid > div { display: grid; gap: 3px; padding: 13px; border: 1px solid #dfe3eb; background: #f8f9fc; border-radius: 11px; min-width: 0 }
+.grid strong { font-size: 15px }
+.grid span { font: 13px/1.5 var(--mono); color: var(--muted) }
+.grid .matched { border-color: #83bca9; background: #e1f7ec; color: var(--green) }
+.grid .matched span { color: var(--green) }
+.matched strong::after { content: ' ✓'; font-size: 13px }
+.column-summary { justify-content: space-between; margin: 24px 0 16px; gap: 18px; flex-wrap: wrap }
+#column-result { font-size: 21px; letter-spacing: -.03em }
+#column-detail { max-width: 65ch }
+#column-size { color: var(--muted); margin-top: 8px; font-size: 13px }
+#columns details { border-top: 1px solid var(--line); padding: 14px 0 }
+#columns summary { cursor: pointer }
+#columns pre { white-space: pre-wrap; overflow-wrap: anywhere }
+@media (max-width: 1060px) {
+  #columns .grid { grid-auto-flow: row; grid-template-columns: repeat(3,1fr) }
+}
+@media (max-width: 690px) {
+  #columns .grid { grid-template-columns: repeat(2,1fr) }
+  #columns #spellings:has(> :nth-child(3):last-child) { grid-template-columns: 1fr }
+  .column-controls { gap: 10px }
+  .column-controls label { order: 3; gap: 6px; width: 100% }
+  .column-controls input { width: 0; flex: 1; min-width: 60px }
+  .column-controls .mono { margin-left: 0; font-size: 12px }
+  .switch button { padding: 7px 10px }
+  .grid > div { padding: 9px }
+  .grid strong { font-size: 14px }
+  .grid span { font-size: 12px }
+}
 @media (prefers-reduced-motion: no-preference) {
+  .grid .matched { animation: reveal .20s ease-out both }
+  .grid .matched:nth-child(2n) { animation-delay: .035s }
+  .grid .matched:nth-child(3n) { animation-delay: .07s }
   .difference, #members small { animation: reveal .3s ease-out both }
   .difference:nth-child(3) { animation-delay: .07s }
   #versions button[aria-pressed=true] { animation: reveal .22s ease-out both }

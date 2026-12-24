@@ -89,7 +89,9 @@ opposite weights. The name lookup receives nothing. The dependent count
 does no work. The view result retains its previous identity.
 
 Each entry in `:stage-deltas` counts distinct bindings in the consolidated
-output of one clause. A zero does not imply the clause did no work.
+output of one clause. For the [value counts](aggregates.md#count-people-by-label)
+shortcut, the stage reports values with a net change in frequency. A zero
+does not imply the clause did no work.
 `(d/explain dashboard :eligible)` also shows each lookup strategy, the
 variables kept after projection and the number of keys in the left index.
 Put selective inputs early. Clause order is explicit.

@@ -148,6 +148,11 @@
   [dbs attr]
   (storage/retained-info (map #(facts/table % attr) dbs)))
 
+(defn string-block
+  "Diagnostic copy of the string block containing e, or nil if that fact is absent."
+  [db attr e]
+  (storage/string-block (facts/table db attr) e))
+
 (defn explain
   "Inspect how a view gets its inputs and how many keys its joins retain."
   [db k]

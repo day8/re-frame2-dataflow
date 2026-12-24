@@ -136,7 +136,7 @@ prefixes or a change in dictionary width can behave differently.
 ## Counting by value
 
 The same Chromium fixture compares [fe31fdf](https://github.com/day8/re-frame2-dataflow/tree/fe31fdf)
-with the column counting implementation. This was a separate five-pair
+with [2110761](https://github.com/day8/re-frame2-dataflow/tree/2110761). This was a separate five-pair
 run with the same page protocol. Each group sample ran once. A membership
 count sample averaged four calls. Timings are milliseconds.
 

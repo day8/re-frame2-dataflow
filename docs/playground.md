@@ -2,7 +2,8 @@
 
 With the dependencies installed, run `npm run demo` and open
 [localhost:8097](http://localhost:8097/). Everything runs in this tab.
-Refreshing the page starts over.
+Refreshing the page starts over. For offline use, `npm run build` writes
+`out/re-frame2-dataflow.html` with the release build and styles embedded.
 
 ## One person, two raises
 
@@ -39,3 +40,23 @@ The playground deliberately retains every version to make this possible.
 **Reset** releases those references and starts a new history. See the
 [playground source](../demo/src/playground/core.cljs) for the state and
 transaction code.
+
+## Follow a string search
+
+Choose **Explore string columns**. The office and name columns belong to
+the same six people in the same database history.
+
+1. In **Office**, search for `S`. Sydney and Singapore match. Their codes
+   identify four people. Type `Sy` and only Sydney's three people remain.
+2. Select **Move Bob to Perth**. The Sydney count falls to two, the Perth
+   count rises to three and the senior engineers view keeps its identity.
+   **Undo** returns to the previous snapshot, including its old codes.
+3. Select **Name**. All six names are distinct. Each matching string's
+   position already selects the corresponding person, saving six code
+   bytes. The names still occupy memory.
+
+The search runs `d/q`. The city totals come from a materialised count by
+value. The display copies the actual block with `d/string-block`. The
+[column example](../demo/src/playground/columns.cljs) also highlights the
+matching labels for teaching. See [string storage](storage.md#two-kinds-of-string-column)
+for the difference between dictionary and direct layouts.

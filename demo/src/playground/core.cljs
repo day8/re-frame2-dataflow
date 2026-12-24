@@ -1,5 +1,6 @@
 (ns playground.core
   (:require [clojure.string :as str]
+            [playground.columns :as columns]
             [re-frame2.dataflow :as d]))
 
 (def query
@@ -20,9 +21,11 @@
 
 (defn initial-state []
   (let [db (-> (d/empty-db {:name {:type :string}
+                            :office {:type :string}
                             :dept {:type :keyword}
                             :salary {:type :int}})
-               (d/db-with employees)
+               (d/db-with (mapv #(assoc %1 :office %2) employees columns/offices))
+               (d/materialise :office-counts columns/by-office)
                (d/materialise :seniors query))]
     {:versions [{:db db :label "Starting point" :person 102}]
      :current 0 :selected 102}))
@@ -37,7 +40,7 @@
         {:keys [db-after changes view-changes work]}
         (d/with old [(assoc patch :db/id selected)])
         node {:db db-after :changes changes :delta (:seniors view-changes)
-              :counts (get-in work [:seniors :stage-deltas])
+              :counts (get-in work [:seniors :stage-deltas] [0 0 0 0])
               :person selected :label label :parent current}]
     (assoc s :current (count versions) :versions (conj versions node))))
 
@@ -106,6 +109,7 @@
         matches? (contains? (d/view db :seniors) [id employee])]
     (text! "why"
            (cond
+             (:office changes) "An office move updates the city totals. The engineers query never reads the office column."
              (seq delta) (str employee (if added? " now meets both conditions."
                                           " no longer meets both conditions."))
              matches? (str employee " still qualifies. The same ID and name cancel out when we subtract the old row and add the new one.")
@@ -211,6 +215,8 @@
       (when (pos? current) (render-edit! (versions current) current))
       (render-view! s)
       (render-history! s)
+      (columns/render! db current)
+      (set! (.-disabled (el "column-undo")) (zero? current))
       (text! "verified" "Compare this view with a fresh query on the selected database."))
     (text! "announce" (str "DB " current ". Editing " (:name (person db selected)) ". "
                            (.-textContent (el "why")) " "
@@ -238,6 +244,11 @@
     (when-let [parent (:parent (versions current))]
       (show! (visit s parent)))))
 
+(defn move-bob! []
+  (let [s (assoc @state :selected 102)
+        to (if (= "Sydney" (:office (person (current-db s) 102))) "Perth" "Sydney")]
+    (show! (edit s {:office to} (str "Bob → " to)))))
+
 (defn ^:export init []
   (markup! "employees"
            (apply str (for [{id :db/id :keys [name]} employees]
@@ -248,7 +259,8 @@
     (click! (str "person-" id) #(show! (assoc @state :selected id))))
   (doseq [action [:raise :lower :transfer]]
     (click! (name action) #(transact! action)))
-  (click! "reset" #(show! (initial-state)))
+  (columns/init! #(columns/render! (current-db @state) (:current @state)) move-bob! undo!)
+  (click! "reset" #(do (columns/reset-search!) (show! (initial-state))))
   (click! "undo" undo!)
   (click! "verify" verify!)
   (text! "datalog" (str "[:find ?e ?name\n :where\n "

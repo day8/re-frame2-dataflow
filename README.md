@@ -60,8 +60,10 @@ Open [localhost:8097](http://localhost:8097). Click **+$10k** twice, choose
 **DB 0**, then change Bob's team. Follow the signed changes and check the
 answer against a fresh query. [Playground walkthrough](docs/playground.md)
 
-For an offline copy, run `npm run build` and open `demo/public/index.html`
-with its adjacent `style.css` and `js` directory. This runs the actual database.
+For a single offline file, run `npm run build` and open
+`out/re-frame2-dataflow.html`. The whole example runs in your browser.
+Choose **Explore string columns** to see the codes behind a search, move
+Bob between cities, and watch the grouped view change.
 
 ## Use it in a project
 

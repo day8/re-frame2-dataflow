@@ -37,7 +37,7 @@
         <p class="eyebrow">Materialised views</p>
         <h1 id="title">Give Bob a raise. <em>Twice.</em></h1>
       </div>
-      <p>We’re tracking engineers earning at least <b>$100,000</b>. Click <b>+$10k</b> twice for Bob. Both raises change his pay. How many change the list?</p>
+      <p>We’re tracking engineers earning at least <b>$100,000</b>. Click <b>+$10k</b> twice for Bob. Both raises change his pay. How many change the list?<br><a href="#columns">Explore string columns ↓</a></p>
     </section>
 
     <noscript>Enable JavaScript to run the database in this tab.</noscript>
@@ -109,6 +109,46 @@
         </button>
       </div>
       <p role="status" class="sr" id="announce"></p>
+      <section id="columns" aria-labelledby="column-title">
+        <div class="bar">
+          <p class="eyebrow">String columns</p>
+          <span class="pill mono" id="column-version"></span>
+        </div>
+        <h2 id="column-title"></h2>
+        <p class="sub" id="column-hint"></p>
+        <div class="column-controls">
+          <div role="group" aria-label="String column" class="switch">
+            <button type="button" id="offices-tab" aria-pressed="true">Office</button>
+            <button type="button" id="names-tab" aria-pressed="false">Name</button>
+          </div>
+          <label for="starts">Starts with
+            <input id="starts" type="search" value="S" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </label>
+          <span class="mono" id="layout"></span>
+        </div>
+        <h3 id="lookup-title"></h3>
+        <div id="spellings" class="grid"></div>
+        <h3 id="row-title"></h3>
+        <div id="column-rows" class="grid"></div>
+        <div class="column-summary">
+          <div>
+            <strong id="column-result" role="status"></strong>
+            <p id="column-detail" class="sub"></p>
+            <p class="mono" id="column-size"></p>
+          </div>
+          <div id="office-actions">
+            <button type="button" class="solid" id="relocate"></button>
+            <button type="button" class="outlined" id="column-undo">Undo</button>
+          </div>
+        </div>
+        <details><summary>See the query and memory accounting</summary>
+          <pre id="column-query"></pre>
+          <p class="sub">A fresh query returns the matching IDs highlighted above. The office totals come from a separate materialised view.</p>
+          <pre>[:find ?city (count ?e) :where [?e :office ?city]]</pre>
+          <p class="sub">Each ID uses four bytes. Typed bytes include the IDs and any code array. JavaScript stores the strings and other objects separately.</p>
+        </details>
+        <a href="#title">Back to employees ↑</a>
+      </section>
     </div>
   </main>
 
