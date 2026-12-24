@@ -1,8 +1,8 @@
 # Try the browser playground
 
-You’ll make two edits that produce the same four numbers for different
-reasons. By the end you’ll be able to explain when a query’s answer can
-stay put even though its inputs changed.
+The playground shows a directory of six employees. The **Senior engineers**
+panel lists engineers earning at least $100,000. Change one salary and
+watch how the database decides whether the list needs to change.
 
 From the repository root, with Node 24 and JDK 21, run `npm ci` once, then
 `npm run demo`. Open [localhost:8097](http://localhost:8097/). For an offline
@@ -11,10 +11,9 @@ database lives in the tab. Refreshing the page starts over.
 
 ## Predict which raise changes the list
 
-Start with **Reset**. The [README example](../README.md#give-bob-two-raises)
-uses Bob alone. The playground uses the same query with six people. Maya and
-Zoe already qualify. Bob, employee 102, works in Engineering and earns
-$95,000. The threshold is $100,000.
+Start with **Reset**. The playground adds Eli, Zoe and Owen to the
+[README directory](../README.md#give-bob-two-raises). Maya and Zoe
+already qualify. Bob, employee 102, works in Engineering and earns $95,000.
 
 Open **View query**. The first two lines under `:where` connect a team and
 salary by the same employee ID, `?e`. The third tests the amount. The last

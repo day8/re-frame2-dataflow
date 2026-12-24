@@ -10,9 +10,10 @@ four typed tables and how a query joins them by entity ID.
 
 ## Follow one edit
 
-Take [Bob's second raise](../README.md#give-bob-two-raises). He earns
-105,000 and the query lists engineers earning at least 100,000. Where
-does the work stop when his salary becomes 115,000?
+An employee directory lists engineers earning at least $100,000. Bob,
+an engineer with ID 102, already qualifies at $105,000. Follow
+[his next raise](../README.md#give-bob-two-raises) to $115,000. Where
+does the work stop when the list stays the same?
 
 1. In [`dataflow.cljs`](../src/re_frame2/dataflow.cljs), `db-with`
    calls `with` to edit the snapshot. The transaction report contains

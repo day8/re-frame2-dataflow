@@ -3,45 +3,61 @@
 [![Tests](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml/badge.svg)](https://github.com/day8/re-frame2-dataflow/actions/workflows/test.yml)
 
 **re-frame2-dataflow** is an immutable, in-memory database for ClojureScript.
-Write a Datalog query once and keep the answer up to date as people edit
-the data. Every snapshot is a value you can keep, return to or branch from.
+Write a Datalog query once and keep the answer up to date as the data
+changes. Every snapshot is a value you can keep, return to or branch from.
 
 At its heart is a **novel columnar implementation of the entity–attribute–value
 (EAV) model** built for modern browsers. Each attribute has its own
 [pair of columns](#how-it-works). JavaScript typed arrays hold numeric
 values directly and compact dictionary codes stand in for repeated
-strings. Optional WebAssembly SIMD lets a salary filter check four
+strings. Optional WebAssembly SIMD lets a numeric filter check four
 integers at a time.
 
 * **Small download.** In our [sample re-frame2 app](docs/measurements.md#browser-bundle-size),
   the database adds **17.5 KiB** gzipped with a one-off query or **19.4 KiB**
   with a live subscription.
-* **Fast reads and edits.** In a [Chromium benchmark](#performance) with
-  16,384 people, the median time to count people by team is **0.5 ms**.
-  Changing 128 salaries and keeping a query up to date takes **1.2 ms**.
+* **Fast reads and edits.** In a [Chromium benchmark](#performance),
+  grouping 16,384 rows and counting the rows in each group takes **0.5 ms**
+  at the median. Updating 128 values in one transaction while maintaining
+  a filtered view takes **1.2 ms**.
 * **A codebase you can follow.** The core needs only ClojureScript. The
   implementation spans about 2,200 handwritten lines, including the SIMD
   kernel. [Trace one edit through the source](docs/design.md#follow-one-edit)
-  to see why a pay rise can leave a query result untouched.
+  to see where the database can stop work when the answer stays the same.
 
-Use it [on its own](#give-bob-two-raises) to query a database value, or
+Use it [on its own](#start-here) to query a database value, or
 [with re-frame2](docs/re-frame2.md) to keep a query active while a screen
 is open. The last unsubscribe releases the query.
 
 ## How it works
 
-Each attribute gets its own pair of aligned columns, one for entity IDs
-and one for typed values. We call this an **EV table**.
+Imagine you're building an employee directory. One panel lists the IDs
+and names of **engineers earning at least $100,000**. It needs to stay
+current when someone changes department or gets a raise.
 
-Take the fact `[102 :salary 95000]`. The attribute `:salary` selects the
-table. The entity and value occupy the same position in its two columns.
+| Employee ID | Name | Department | Salary |
+| ---: | --- | --- | ---: |
+| 101 | Maya | Engineering | $120,000 |
+| 102 | Bob | Engineering | $95,000 |
+| 103 | Nora | Sales | $105,000 |
+
+Only Maya appears on the panel. Bob works in Engineering but earns less
+than the threshold. Nora earns enough but works in Sales.
+
+How does the database store this directory? Take one fact, Bob's salary.
+In `[102 :salary 95000]`, `102` identifies the entity, `:salary` names the
+attribute and `95000` is its value. Each attribute gets its own **EV table**
+with two columns, one for entity IDs and one for values.
 
 ```text
-:salary       ┌───────┬───────┬────────┐
-Entity ID     │   101 │   102 │    103 │
-Salary        │ 85000 │ 95000 │ 120000 │
-              └───────┴───────┴────────┘
+:salary       ┌────────┬───────┬────────┐
+Entity ID     │    101 │   102 │    103 │
+Salary        │ 120000 │ 95000 │ 105000 │
+              └────────┴───────┴────────┘
 ```
+
+Bob's ID and salary line up in the middle. The query uses his ID to
+connect his salary to his department and name in the other tables.
 
 * **Column scans and SIMD.** In this block, a `Uint32Array` holds the IDs
   and an `Int32Array` holds the salaries. A salary filter can skip every
@@ -61,23 +77,7 @@ Salary        │ 85000 │ 95000 │ 120000 │
 * **Shared work.** In [re-frame2](docs/re-frame2.md), readers of the same
   query share a plan. Different queries can share a lookup index.
 
-[Follow ten facts into memory](docs/storage.md) or try the example below.
-
-## Performance
-
-How much work fits into a browser interaction? Here are median times for
-four operations in headless Chromium on an Intel Core Ultra 9 275HX.
-
-| Operation | Workload | Median |
-| --- | --- | ---: |
-| [Load facts](docs/measurements.md#loading-facts) | 12,288 additions in one transaction | 11.7 ms |
-| [Search team names by prefix](docs/measurements.md#string-searches) | Return 1,024 matching IDs among 16,384 people | 0.56 ms |
-| [Count people by team](docs/measurements.md#counting-by-value) | Group 16,384 people into 16 teams | 0.5 ms |
-| [Maintain a query](docs/measurements.md#editing-a-batch) | Change 128 salaries in one transaction and update a team and salary view | 1.2 ms |
-
-These synthetic workloads measure database work only. Rendering and input
-parsing are outside the timer. The [measurement guide](docs/measurements.md)
-covers live subscriptions, SIMD, memory use and how to run the benchmarks.
+[Explore the storage layout](docs/storage.md) or build the directory below.
 
 ## Start here
 
@@ -102,7 +102,7 @@ a `PASS` summary. It runs the ClojureScript examples from this page and the
 linked lessons. It needs no server, browser or re-frame2 checkout.
 
 * **Prefer to experiment visually?** [Open the playground](#run-the-playground)
-  and follow the same two raises on a six-person team.
+  to edit a six-person directory and watch the query update.
 * **Prefer to type?** Run `npx shadow-cljs node-repl` in this directory.
   Wait for `ready!`, which can appear after the first prompt. Paste the
   ClojureScript blocks below in order. If you see `No available JS runtime`,
@@ -112,10 +112,12 @@ linked lessons. It needs no server, browser or re-frame2 checkout.
 
 ## Give Bob two raises
 
-Which engineers earn at least $100,000? Predict what will happen to the list
-when Bob goes from $95,000 to $105,000, then to $115,000.
+Let's build the directory panel that lists engineers earning at least
+$100,000. Bob is an engineer earning $95,000. He gets two $10,000 raises.
+Which raise changes the list? Remember that the panel shows IDs and names
+only.
 
-### 1. Store one employee
+### 1. Store the three employees
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
@@ -124,13 +126,15 @@ when Bob goes from $95,000 to $105,000, then to $115,000.
   (-> (d/empty-db {:name   {:type :string}
                    :dept   {:type :keyword}
                    :salary {:type :int}})
-      (d/db-with [{:db/id 102 :name "Bob" :dept :engineering :salary 95000}])))
+      (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
+                  {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
+                  {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
-(vec (d/datoms db :salary)) ;; => [[102 95000]]
+(vec (d/datoms db :salary)) ;; => [[101 120000] [102 95000] [103 105000]]
 ```
 
-This database contains just Bob. Selecting `:salary` returns his ID and
-amount as one pair. His name and department live in separate tables.
+Selecting `:salary` returns the three ID and salary pairs from the diagram.
+Try `:name` to see how the same IDs connect the two tables.
 
 ### 2. Ask once
 
@@ -143,12 +147,12 @@ amount as one pair. His name and department live in separate tables.
     [(>= ?s 100000)]
     [?e :name ?name]])
 
-(d/q seniors db) ;; => #{}
+(d/q seniors db) ;; => #{[101 "Maya"]}
 ```
 
 The quote keeps the query as data. The repeated `?e` joins facts about one
 employee. `:where` sets the conditions and `:find` chooses the output
-columns. Bob fails the salary test. The empty set is the correct answer.
+columns. Maya is the only employee who meets both conditions.
 
 ### 3. Keep the answer up to date
 
@@ -157,16 +161,18 @@ columns. Bob fails the salary test. The empty set is the correct answer.
 (def db1 (d/db-with db0 [{:db/id 102 :salary 105000}]))
 (def db2 (d/db-with db1 [{:db/id 102 :salary 115000}]))
 
-(d/view db0 :seniors) ;; => #{}
-(d/view db1 :seniors) ;; => #{[102 "Bob"]}
+(d/view db0 :seniors) ;; => #{[101 "Maya"]}
+(d/view db1 :seniors) ;; => #{[101 "Maya"] [102 "Bob"]}
+(d/view db2 :seniors) ;; => #{[101 "Maya"] [102 "Bob"]}
 (identical? (d/view db1 :seniors) (d/view db2 :seniors)) ;; => true
 (= (d/q seniors db2) (d/view db2 :seniors)) ;; => true
 ```
 
-The first raise adds a result row. On the second raise both amounts qualify.
-Once the filter discards the salary, removing Bob and adding him back cancel.
-The name lookup receives no change. The **maintained** result keeps the same
-object. The last check independently computes the answer from the facts.
+At $105,000, Bob joins Maya on the panel. At $115,000, he still qualifies.
+The second edit removes one qualifying salary and adds another for the
+same ID. Those changes cancel before the name lookup. The result is the
+same object, as `identical?` confirms. The last check runs the query
+from scratch to verify the answer.
 
 ### 4. Try another future
 
@@ -175,8 +181,8 @@ Check the new list and the one you left behind.
 
 ```clojure
 (def moved (d/db-with db1 [{:db/id 102 :dept :sales}]))
-(d/view moved :seniors) ;; => #{}
-(d/view db1 :seniors) ;; => #{[102 "Bob"]}
+(d/view moved :seniors) ;; => #{[101 "Maya"]}
+(d/view db1 :seniors) ;; => #{[101 "Maya"] [102 "Bob"]}
 (:salary (d/pull db2 [:salary] 102)) ;; => 115000
 ```
 
@@ -189,7 +195,8 @@ subscription owns the query and leaves your snapshots alone.
 
 ## Run the playground
 
-After [setup](#start-here), run `npm run demo` and open
+The playground adds three employees to the directory. Maya and Zoe
+qualify at the start. After [setup](#start-here), run `npm run demo` and open
 [localhost:8097](http://localhost:8097). Select **Reset**, give Bob two
 raises and choose **Verify result**. Compare the changes to his salary and
 to the list. [Continue the walkthrough](docs/playground.md) to explore
@@ -197,6 +204,25 @@ branches and string columns.
 
 For a single offline file, run `npm run build` and open
 `out/re-frame2-dataflow.html`. The whole example runs in your browser.
+
+## Performance
+
+The browser benchmark uses a separate synthetic directory. Each employee
+has three attributes, a team name, a profile path and a salary. The load
+test uses 4,096 employees. The queries and edits use 16,384 employees
+across 16 teams.
+
+| Operation | Workload | Median |
+| --- | --- | ---: |
+| [Load facts](docs/measurements.md#loading-facts) | 12,288 additions in one transaction | 11.7 ms |
+| [Search team names by prefix](docs/measurements.md#string-searches) | Return 1,024 matching employee IDs | 0.56 ms |
+| [Count people by team](docs/measurements.md#counting-by-value) | Count the members of each of the 16 teams | 0.5 ms |
+| [Maintain a query](docs/measurements.md#editing-a-batch) | Change 128 salaries in one transaction and update a list filtered by team and salary | 1.2 ms |
+
+These medians cover database work in headless Chromium on an Intel Core
+Ultra 9 275HX. Rendering and input parsing are outside the timer. The
+[measurement guide](docs/measurements.md) covers live subscriptions,
+SIMD, memory use and how to run the benchmarks.
 
 ## Use it in a project
 
