@@ -5,15 +5,19 @@ $100,000. One engineer gets a raise. How long does it take to update
 the database and get the new list of IDs?
 
 With 16,384 employees, applying the raise and running the query took
-**1.05 ms in Dataflow and 4.90 ms in DataScript**. If Dataflow already
-maintained the list, the edit and read took **0.020 ms**. Building that
-view cost **26.9 ms** up front.
+**1.90 ms in Dataflow and 8.25 ms in DataScript**. If Dataflow already
+maintained the list, the edit and read took **0.040 ms**. Building that
+view cost **40.7 ms** up front.
 
-The advantage depends on the work. Fetching one employee saved about a
-microsecond. [Counting high earners by department](#why-a-filter-changes-the-result)
-took 0.31 ms in Dataflow and 24.2 ms in DataScript. These are local
+The advantage depends on the work. Fetching one employee saved about
+two microseconds. [Counting high earners by department](#why-a-filter-changes-the-result)
+took 0.24 ms in Dataflow and 32.7 ms in DataScript. These are local
 measurements of a prototype. Use the [compatibility guide](datascript.md)
 to check which parts of your application can run on both libraries.
+
+For repeated inserts, multi-column queries, batch pulls and graph updates,
+see [Finding performance bottlenecks](datascript-workloads.md). It includes
+cases where DataScript is faster and shows how to compare builds.
 
 ## Run the comparison
 
@@ -24,7 +28,7 @@ for this benchmark.
 ```sh
 npm ci
 npx playwright install chromium
-npm run bench:datascript
+npm run bench:datascript -- --suite employees
 ```
 
 The command compiles both ClojureScript APIs into one optimised build.
@@ -32,6 +36,10 @@ It checks the answers, prints a table for each size and saves all timed
 samples in `out/datascript/browser-16384.json` and
 `out/datascript/browser-4096.json`. A ratio above 1 means Dataflow took
 less time. A dash means only Dataflow ran that operation.
+
+Omit `-- --suite employees` to run all four suites. For the correctness
+checks alone, use `npm run test:datascript`. CI checks answers and leaves
+the timing comparisons to a local run.
 
 The benchmark has its own build configuration. If the compiler prints
 `shadow-cljs not installed in project` before compiling, it is looking in
@@ -41,7 +49,7 @@ repository root.
 [Queries and timing code](../bench/datascript/src/comparison/browser.cljs) ·
 [Browser runner](../bench/datascript/run.mjs) ·
 [Build configuration](../bench/datascript/shadow-cljs.edn) ·
-[Recorded page medians](../bench/datascript/2026-12-25.csv)
+[Recorded page medians](../bench/datascript/2026-12-26.csv)
 
 ## Fresh queries and transactions
 
@@ -52,17 +60,17 @@ has one on salary. Each row below starts without a materialised view.
 
 | Operation | Dataflow | DataScript |
 | --- | ---: | ---: |
-| Load all employee maps into an empty database | 36.0 ms | 217.8 ms |
-| Find the 3,275 people earning at least $140,000 | 0.85 ms | 5.80 ms |
-| Find all 4,096 engineers | 1.00 ms | 1.45 ms |
-| Find the 2,457 engineers earning at least $100,000 | 1.05 ms | 4.55 ms |
-| Apply one raise and run that query again | 1.05 ms | 4.90 ms |
-| Apply the raise alone | 9.38 µs | 10.94 µs |
-| Fetch one employee by ID with `pull` | 1.76 µs | 2.73 µs |
+| Load all employee maps into an empty database | 57.2 ms | 351.8 ms |
+| Find the 3,275 people earning at least $140,000 | 1.55 ms | 10.4 ms |
+| Find all 4,096 engineers | 1.70 ms | 2.45 ms |
+| Find the 2,457 engineers earning at least $100,000 | 1.65 ms | 7.75 ms |
+| Apply one raise and run that query again | 1.90 ms | 8.25 ms |
+| Apply the raise alone | 14.84 µs | 17.19 µs |
+| Fetch one employee by ID with `pull` | 2.44 µs | 4.88 µs |
 
 The last two rows are in microseconds. An edit alone takes about 1% of
 the time Dataflow spends on an edit and a fresh query. At 4,096 employees
-the edit and fresh query took 0.55 ms in Dataflow and 1.75 ms in DataScript.
+the edit and fresh query took 0.70 ms in Dataflow and 2.50 ms in DataScript.
 
 ### The code behind the raise
 
@@ -116,17 +124,17 @@ to maintain it. The next `d/db-with` updates that state.
 
 | Work paid for by Dataflow | 4,096 employees | 16,384 employees |
 | --- | ---: | ---: |
-| Build the view once | 9.00 ms | 26.9 ms |
-| Apply a raise and read the existing view | 0.025 ms | 0.020 ms |
-| Apply a raise and run a fresh query | 0.55 ms | 1.05 ms |
+| Build the view once | 10.8 ms | 40.7 ms |
+| Apply a raise and read the existing view | 0.031 ms | 0.040 ms |
+| Apply a raise and run a fresh query | 0.70 ms | 1.90 ms |
 
-At the larger size, each edit and read saves about 1.03 ms compared
-with rerunning Dataflow's query. At that rate it would take **about 27
-edits and reads** to recover the initial 26.9 ms. This is an estimate.
+At the larger size, each edit and read saves about 1.86 ms compared
+with rerunning Dataflow's query. At that rate it would take **about 22
+edits and reads** to recover the initial 40.7 ms. This is an estimate.
 The benchmark repeats one edit from the same parent snapshot. A series
 of edits that moves whole teams could cost much more.
 
-The roughly 250× difference compares two strategies for handling one
+The roughly 207× difference compares two strategies for handling one
 raise. Dataflow updates a view that already exists. DataScript runs
 the query again. Neither timing includes the initial view build,
 rendering or subscription management.
@@ -155,10 +163,10 @@ How many of them earn at least $100,000? Both return just two counts.
 
 | Count over 16,384 employees | Dataflow | DataScript |
 | --- | ---: | ---: |
-| Everyone in each of two indexed departments | 0.027 ms | 22.7 ms |
-| Earners of at least $100,000 in each department | 0.31 ms | 24.2 ms |
-| Everyone in each of 16 unindexed teams | 0.125 ms | 26.4 ms |
-| Everyone in each of 1,024 unindexed teams | 3.20 ms | 28.3 ms |
+| Everyone in each of two indexed departments | 0.041 ms | 37.5 ms |
+| Earners of at least $100,000 in each department | 0.24 ms | 32.7 ms |
+| Everyone in each of 16 unindexed teams | 0.225 ms | 40.9 ms |
+| Everyone in each of 1,024 unindexed teams | 5.37 ms | 42.6 ms |
 
 For the first query, Dataflow can read the size of each set of employee
 IDs [directly from the department index](../src/re_frame2/dataflow/storage.cljs#L286-L293).
@@ -181,9 +189,9 @@ of returning 1,024 separate counts is visible even at the same row count.
 
 ## How the timings were collected
 
-* **Environment.** 25 December 2026, Windows, Intel Core Ultra 9 275HX,
+* **Environment.** 26 December 2026, Windows, Intel Core Ultra 9 275HX,
   headless Chromium 147.0.7727.15, DataScript 1.8.1 and Dataflow
-  [e40ae37](https://github.com/day8/re-frame2-dataflow/tree/e40ae37).
+  [7f4bdbc](https://github.com/day8/re-frame2-dataflow/tree/7f4bdbc).
   Optional WebAssembly SIMD was off. The [Node benchmark](measurements.md#when-to-materialise)
   uses DataScript's JavaScript API and has separate timings.
 * **Sampling.** Each size ran on three fresh pages. Each page used five

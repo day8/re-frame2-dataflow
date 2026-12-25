@@ -37,6 +37,8 @@ runs it with 4,096 people. The last command runs it with 16,384.
 For the [DataScript comparison](datascript-benchmarks.md), run
 `npm run bench:datascript`. It checks the complete answers from both
 ClojureScript libraries in Chromium and saves the individual samples.
+Use [one workload or a saved build](datascript-workloads.md#compare-two-builds)
+to investigate a specific change.
 Run `npm run bench:indexes` to [compare the same queries with and without a
 reverse index](reverse-indexes.md). This uses a separate page for each setting.
 The [subscription](#sharing-live-indexes) and [size](#browser-bundle-size)
@@ -152,7 +154,7 @@ for when a query needs to track distinct contributions.
 
 The [DataScript comparison](datascript-benchmarks.md#why-a-filter-changes-the-result)
 also measures filtered counts. Grouping the 9,829 employees earning at
-least $100,000 into two departments took 0.31 ms in Dataflow. The two
+least $100,000 into two departments took 0.24 ms in Dataflow. The two
 benchmarks have different distributions and sampling methods.
 
 ## Editing a batch
@@ -353,6 +355,8 @@ The checks use several different sources of evidence.
 * [DataScript comparisons](../test/re_frame2/dataflow/datascript_test.cljs)
   evaluate six queries against the published JavaScript package across 65
   snapshots. These check the common subset, including joins and aggregates.
+  CI also runs `npm run test:datascript` for the [native ClojureScript
+  comparison](datascript.md#what-we-actually-check) in Chromium.
 * [Graph tests](../test/re_frame2/dataflow/closure_test.cljs) compare against
   fresh breadth-first searches. They include a cycle that loses its only
   incoming edge and paths with alternative witnesses.
