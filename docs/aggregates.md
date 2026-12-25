@@ -166,9 +166,33 @@ within a transaction can leave the totals and result object unchanged.
 
 This shortcut covers the value alone or the value with `count` or
 `count-distinct` of the entity. A join, another grouping key, a filter or a
-sum can need individual bindings. In a fresh ID-only scan, the number of
-distinct matching IDs is also already known after intersection. A
-`:with` clause that keeps additional values prevents that shortcut.
+sum can need individual bindings. A fresh count can also use a column's
+row count, the number of entities with each combination of fields or the
+size of an intersection. A `:with` clause that keeps additional values
+can require the original bindings.
+
+### Count through a reference
+
+Suppose each employee belongs to one department. To count employees
+in the West region, start with the departments.
+
+```clojure
+(def company
+  (d/db-with (d/empty-db {:region {:type :string} :department {:type :ref}})
+             [{:db/id 10 :region "West"} {:db/id 11 :region "West"}
+              {:db/id 1 :department 10} {:db/id 2 :department 11}]))
+(def in-west
+  '[:find (count ?person)
+    :where [?dept :region "West"] [?person :department ?dept]])
+(d/q in-west company) ;; => #{[2]}
+```
+
+Each reference already has a reverse index. With one department per
+person, the two lists of employees cannot overlap. A fresh query can
+add the lengths of the lists. If people can belong to several departments,
+the engine needs to check which employees appear more than once. An
+additional filter on employees can also require reading the members.
+
 See [how much work it takes to count 16,384 people by team](measurements.md#counting-by-value).
 
 ## Numeric behaviour

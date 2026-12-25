@@ -38,6 +38,25 @@ the other way and lists every pair for one attribute. Read `[2 1]` in the
 `:reports-to` table as “Liv reports to Kai”. The complete fact is
 `[2 :reports-to 1]` — entity, attribute, value (EAV).
 
+## Pull a page of results
+
+Use `d/pull-many` when you already have the IDs to display. Choose just the
+columns the screen needs. A list with a missing person and a repeated ID
+shows how the result lines up with the request.
+
+```clojure
+(d/pull-many team [:name] [2 7 1 2]) ;; => [{:db/id 2 :name "Liv"} nil {:db/id 1 :name "Kai"} {:db/id 2 :name "Liv"}]
+```
+
+The result is a vector in the order you supplied. Each entry follows
+`d/pull` rules, including sets for many-valued attributes. An unknown
+attribute raises an error even if the ID collection is empty. Use `'[*]`
+for every attribute. An empty field vector requests just `:db/id`.
+
+For a large result, establish the display order and take the visible
+window before pulling it. A query returns a set with no display order.
+Ascending IDs let the library walk each requested column in order.
+
 ## Change the facts
 
 Put all three edits in one transaction. Predict which teams Liv will have

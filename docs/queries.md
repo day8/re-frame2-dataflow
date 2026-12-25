@@ -118,6 +118,13 @@ changes against its original term. See [string storage](storage.md#two-kinds-of-
 
 ## Compose views
 
+If several dashboard panels start with the same expensive join, give
+that shared population a name. Each panel can then read it through
+`(:view :eligible)`. Include only the columns the panels need. An edit
+that leaves those tuples unchanged then stops at the shared view.
+For a single panel, start with one query. Building and maintaining a
+separate parent also costs time and memory.
+
 ```clojure
 (def dashboard
   (d/materialise tracked :headcount
@@ -245,8 +252,11 @@ join index or the projection, the same plan object can be reused.
 
 A fresh query uses a separate batch evaluator. An initial sequence of
 independent tests on the same entity can become ordered ID scans when their
-values no longer need to be bound. The evaluator intersects the ID vectors
-and passes surviving bindings to any remaining clauses. Other patterns use
+values no longer need to be bound. A count may be answered directly from
+field-set populations, a single-valued column or an index. For a grouped
+count, matching positions within one block can feed the corresponding
+group counters. When subsequent clauses need the IDs, the evaluator
+intersects the ID vectors and passes surviving bindings onward. Other patterns use
 ordinary row matching. The differential path keeps support counts even for
 values hidden by projection.
 

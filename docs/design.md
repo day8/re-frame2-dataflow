@@ -65,14 +65,17 @@ tests, tools and sample apps. The core requires only ClojureScript.
 
 Start with the answer the caller needs. A query that returns names has to
 resolve its matches to text. A query that returns IDs can often stop at a
-selection of row offsets. A count of those IDs can stop at the length of
-the selection. Each step should justify the work it adds.
+selection of row offsets. A count can often skip producing those offsets
+altogether. Each step should justify the work it adds.
 
 | What is known | What the implementation can do | Where that stops |
 | --- | --- | --- |
 | Every spelling in a string block is different | Use the row position as the code | A duplicate needs an explicit code vector |
 | A predicate depends only on a spelling and a constant | Test the block dictionary once and select by code | A comparison with another row value needs a binding |
 | Several filters produce ordered IDs | Intersect the IDs before constructing tuples | A value still used for a join, output or `:with` must survive |
+| A count asks only which fields exist | Use a single-valued table's row count or sum the populations of qualifying field sets | Numerous distinct field sets favour ordinary scans |
+| The last join counts children of selected parents | Sum reverse bucket sizes for a single-valued reference | A child with multiple parents may be counted twice |
+| Two blocks cover identical consecutive IDs | Apply an integer filter directly to dictionary codes or group bins in matching positions | A gap, repeated ID or different block boundary needs the ordinary intersection |
 | One indexed equality supplies the entire set of matching IDs | Read its size or return the IDs without sorting | Intersecting with another selection needs ordered IDs |
 | An entity and a value form a unique pair | Count entries by value, using reverse-index sizes when available | A join can create several witnesses for one answer |
 | Two changes project to the same binding | Add their weights and stop propagating a zero | A nonzero change must reach the next operator |

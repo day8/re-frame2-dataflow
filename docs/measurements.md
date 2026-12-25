@@ -8,6 +8,7 @@ query active across many edits. Those two workloads pay for different things.
 | --- | --- |
 | How does Dataflow compare with DataScript? | [Same queries in Chromium, with code and timings](datascript-benchmarks.md) |
 | How quickly can I populate a database? | [Initial load](#loading-facts) |
+| How much does it cost to count matches or display a page? | [Counts and page reads](#counts-and-page-reads) |
 | How does the shape of my data affect a scan? | [String searches](#string-searches), [counts](#counting-by-value) and [integer scans](#integer-scans) |
 | Should I maintain a query? | [One edit and a read](#when-to-materialise) and [bulk edits](#editing-a-batch) |
 | Should I declare a reverse index? | [Index costs at four sizes](reverse-indexes.md) and [live subscriptions](#sharing-live-indexes) |
@@ -23,12 +24,14 @@ Start at the repository root with Node and a JDK as described in
 npm ci
 npx playwright install chromium
 npm run bench:browser
+node scripts/bench-browser.mjs --consumers
 npm run bench:storage
 npm run bench
 node out/bench.js 16384
 ```
 
-The browser command runs the [Chromium benchmark](../bench/perf.cljs).
+The browser command builds and runs the [Chromium benchmark](../bench/perf.cljs).
+The next command checks fresh counts and page reads in that build.
 `npm run bench` compiles the [Node benchmark](../bench/bench.cljs) and
 runs it with 4,096 people. The last command runs it with 16,384.
 For the [DataScript comparison](datascript-benchmarks.md), run
@@ -39,8 +42,10 @@ reverse index](reverse-indexes.md). This uses a separate page for each setting.
 The [subscription](#sharing-live-indexes) and [size](#browser-bundle-size)
 commands also need the re-frame2 sources.
 
-**Measurement conditions.** The Chromium and bundle results use optimised
-[3a47b4e](https://github.com/day8/re-frame2-dataflow/tree/3a47b4e).
+**Measurement conditions.** Unless otherwise indicated, the Chromium
+benchmarks use [3a47b4e](https://github.com/day8/re-frame2-dataflow/tree/3a47b4e).
+The app and playground sizes use
+[65e845b](https://github.com/day8/re-frame2-dataflow/tree/65e845b).
 The Node and subscription timings use
 [e40ae37](https://github.com/day8/re-frame2-dataflow/tree/e40ae37).
 All runs used Windows on 25 December 2026, Intel Core Ultra 9 275HX, Chromium
@@ -49,6 +54,43 @@ benchmark uses synthetic data and checks its answers outside the timer.
 The timings exclude rendering. Run a representative workload on your
 target devices to account for data distribution, browser scheduling,
 compilation and garbage collection.
+
+## Counts and page reads
+
+The [consumer fixture](../bench/perf.cljs) creates 65,536 employees, 16 team
+labels and 64 departments. Each employee has one department reference.
+A fresh query includes compilation and result construction. The salary
+test is at least 110,000. Every run checks the returned counts or records.
+
+| Fresh count | JavaScript | SIMD enabled |
+|---|---:|---:|
+| Salary test | 0.55 ms | 0.225 ms |
+| Salary test with no matches | 0.525 ms | 0.2 ms |
+| Salary test and membership in one team | 0.512 ms | 0.275 ms |
+| Matching employees in each team | 1.313 ms | 1 ms |
+
+Counting employees with both a team and a salary took **0.0625 ms**.
+The database already knows how many entities have that combination
+of fields. Counting employees in one region took **0.0625 ms**.
+The [department-first query](aggregates.md#count-through-a-reference)
+can add the sizes of 16 disjoint reverse-index entries.
+
+| Pull salary and team for supplied IDs | Adjacent IDs | Scattered IDs |
+|---|---:|---:|
+| 40 records | 0.025 ms | 0.0453 ms |
+| 4,096 records | 2.1 ms | 4.1 ms |
+
+[Batch pull](values.md#pull-a-page-of-results) includes creating the vector
+of maps. The caller has already selected the IDs. A short scattered
+request uses direct lookups. For the larger scattered request, the library
+sorts a permutation and writes results in the caller's original order.
+
+These are medians of five fresh page medians in Chromium, with four
+warmups and 15 samples per page. The timings are for
+[f58556d](https://github.com/day8/re-frame2-dataflow/tree/f58556d).
+Run `node scripts/bench-browser.mjs --consumers` after
+`npm run bench:browser` to check one page. Pass another compatible
+compiled module path as an extra argument to run five alternating pairs.
 
 ## Loading facts
 
@@ -270,8 +312,8 @@ All teams still have 512 people, so the check verifies the actual IDs.
 ## Browser bundle size
 
 In this [small re-frame2 app](../integration/src/size), the database
-and a fresh query add **18,800 bytes gzipped** to a plain app using maps.
-The database with a live query adds **20,824 bytes gzipped**.
+and a fresh query add **20,057 bytes gzipped** to a plain app using maps.
+The database with a live query adds **22,067 bytes gzipped**.
 
 Each build creates a frame, takes input from the DOM, dispatches edits
 and displays the same qualifying employees. The table gives the total
@@ -282,13 +324,13 @@ depends on the features it already uses and the entry points you call.
 | Application | Raw | gzip 9 | Brotli 11 |
 | --- | ---: | ---: | ---: |
 | Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 483,402 | 138,630 | 114,735 |
-| App with database and live query | 489,041 | 140,654 | 116,195 |
+| App with database and fresh query | 487,517 | 139,887 | 115,893 |
+| App with database and live query | 493,153 | 141,897 | 117,394 |
 
 The standalone playground includes the runtime and demo UI.
-It ships 238,171 bytes of JavaScript, 57,847 bytes
-with gzip 9 and 48,566 bytes with Brotli 11. The offline HTML totals
-258,908 bytes before compression.
+It ships 242,227 bytes of JavaScript, 59,072 bytes
+with gzip 9 and 49,568 bytes with Brotli 11. The offline HTML totals
+262,964 bytes before compression.
 
 Follow the [integration setup](re-frame2.md#try-it), then run
 `npx playwright install chromium` and `npm run size`. The
