@@ -1,7 +1,8 @@
 (ns re-frame2.dataflow.facts
   "Resolve an ordered transaction against its parent, then publish net changes."
   (:require [clojure.set :as set]
-            [re-frame2.dataflow.storage :as storage]))
+            [re-frame2.dataflow.storage :as storage]
+            [re-frame2.dataflow.directory :as directory]))
 
 (defn- id? [x]
   (and (js/Number.isInteger x) (<= 1 x 4294967295)))
@@ -127,13 +128,7 @@
         rows (array)]
     (.forEach cells
               (fn [v e]
-                (let [dir @directory
-                      ;; A transient map can return either nil or undefined
-                      ;; on a miss. Give the identity cache a single key.
-                      old (get dir e empty-fields)
-                      fields (or (.get extended old)
-                                 (let [s (conj old a)] (.set extended old s) s))]
-                  (vreset! directory (assoc! dir e fields)))
+                (directory/extend-page! directory e empty-fields extended a)
                 (if (:many? spec)
                   (doseq [x v] (.push rows [e x]))
                   (.push rows [e v]))))
@@ -172,9 +167,9 @@
                        {} tx)]
     (if (empty? staged)
       db
-      (let [directory (volatile! (transient {}))
+      (let [directory (js/Map.)
             loaded (reduce-kv (partial load-column directory) db staged)
-            by-id (persistent! @directory)]
+            by-id (directory/finish directory)]
         (assoc loaded :directory by-id :field-sets (field-sets by-id))))))
 
 (defn load-initial
@@ -208,27 +203,30 @@
         d fields))
      {} cells)))
 
-(defn- change-fields [db e old fields]
-  ;; One immutable representative per live set, local to the snapshot.
-  ;; Value replacements and changes to an existing many-valued field skip this.
-  (let [pool (:field-sets db)
-        pool (if old
+(defn- change-fields [pool changes e old fields]
+  ;; Keep one representative per live combination. The directory is sealed
+  ;; after visiting the distinct affected IDs of this attribute.
+  (let [pool (if old
                (let [n (second (get pool old))]
                  (if (== n 1) (dissoc pool old) (assoc pool old [old (dec n)])))
-               pool)
-        directory (:directory db)]
+               pool)]
     (if (empty? fields)
-      (assoc db :directory (dissoc directory e) :field-sets pool)
+      (do (.set changes e nil) pool)
       (let [[shared n] (or (get pool fields) [fields 0])]
-        (assoc db :directory (assoc directory e shared)
-               :field-sets (assoc pool shared [shared (inc n)]))))))
+        (.set changes e shared)
+        (assoc pool shared [shared (inc n)])))))
 
-(defn- remove-one [db e a]
-  (let [old (get (:directory db) e)]
-    (change-fields db e old (disj old a))))
+(defn- install-fields [db edits pool]
+  (if (zero? (.-size edits)) db
+      (assoc db :directory (directory/patch (:directory db) edits) :field-sets pool)))
 
 (defn remove-field [db a ids]
-  (reduce #(remove-one %1 %2 a) db ids))
+  (let [edits (js/Map.)
+        pool (reduce (fn [pool e]
+                       (let [old (get (:directory db) e)]
+                         (change-fields pool edits e old (disj old a))))
+                     (:field-sets db) ids)]
+    (install-fields db edits pool)))
 
 (defn publish
   "Install one net attribute change. Check constraints against the complete new table."
@@ -242,20 +240,24 @@
                 (check-value spec a v)))
           t (storage/apply-delta (table db a) changes)
           derived-one? (and (not (:many? spec)) (contains? (:derived db) a))
+          edits (js/Map.)
           touched (reduce-kv
                    (fn [m [e v] w]
                      (when (and (:unique? spec) (pos? w)) (check-unique spec a t v))
                      (assoc m e (or (pos? w) (get m e false))))
-                   {} changes)]
-      (reduce-kv
-       (fn [d e added?]
-         (when (and derived-one? added? (> (count (storage/lookup t e)) 1))
-           (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
-         (if added?
-           (let [old (get (:directory d) e)]
-             (if (contains? old a) d (change-fields d e old (conj (or old #{}) a))))
-           (if (seq (storage/lookup t e)) d (remove-one d e a))))
-       (assoc-in db [:tables a] t) touched))))
+                   {} changes)
+          pool (reduce-kv
+                (fn [pool e added?]
+                  (when (and derived-one? added? (> (count (storage/lookup t e)) 1))
+                    (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
+                  (let [old (get (:directory db) e)]
+                    (cond
+                      added? (if (contains? old a) pool
+                                 (change-fields pool edits e old (conj (or old #{}) a)))
+                      (seq (storage/lookup t e)) pool
+                      :else (change-fields pool edits e old (disj old a)))))
+                (:field-sets db) touched)]
+      (install-fields (assoc-in db [:tables a] t) edits pool))))
 
 (defn pull [db attrs e]
   (check-id e)
