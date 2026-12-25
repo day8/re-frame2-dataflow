@@ -118,39 +118,64 @@
   (or (map? form)
       (and (vector? form) (= 4 (count form)) (= :db/add (nth form 0)))))
 
-(defn- load-column [db a cells]
+(defn- load-column [directory db a cells]
   (let [spec (get-in db [:schema a])
+        ;; All entities acquire attributes in the same order. Adding a to
+        ;; a shared set therefore produces a single new set for the group.
+        empty-fields #{}
+        extended (js/Map.)
         rows (array)]
-    (.forEach cells (if (:many? spec)
-                      (fn [vs e] (doseq [v vs] (.push rows [e v])))
-                      (fn [v e] (.push rows [e v]))))
+    (.forEach cells
+              (fn [v e]
+                (let [dir @directory
+                      ;; A transient map can return either nil or undefined
+                      ;; on a miss. Give the identity cache a single key.
+                      old (get dir e empty-fields)
+                      fields (or (.get extended old)
+                                 (let [s (conj old a)] (.set extended old s) s))]
+                  (vreset! directory (assoc! dir e fields)))
+                (if (:many? spec)
+                  (doseq [x v] (.push rows [e x]))
+                  (.push rows [e v]))))
     (let [t (storage/load-table (table db a) rows)]
       (when (:unique? spec)
         (dotimes [i (alength rows)] (check-unique spec a t (second (aget rows i)))))
       (assoc-in db [:tables a] t))))
 
+(defn- field-sets [directory]
+  ;; Keys are canonical by construction. Only live sets and their entity
+  ;; counts survive the loader. The JS identity map is private scratch.
+  (let [counts (js/Map.)]
+    (reduce-kv (fn [_ _ fields] (.set counts fields (inc (or (.get counts fields) 0))))
+               nil directory)
+    (let [sets (volatile! {})]
+      (.forEach counts (fn [n fields] (vswap! sets assoc fields [fields n])))
+      @sets)))
+
 (defn- stage-additions
   "Allocate only for attributes that occur in this batch. All scratch maps
    are private to this call."
   [db tx]
-  (let [columns (volatile! {})
-        add (fn [directory e a v]
+  (let [add (fn [columns e a v]
               (let [spec (check-base db a)
-                    cells (or (get @columns a)
-                              (get (vswap! columns assoc a (js/Map.)) a))]
+                    existing (get columns a)
+                    cells (or existing (js/Map.))]
                 (check-value spec a v)
                 ;; Numeric IDs have JS map equality. Values, including :any,
                 ;; use ClojureScript equality for cardinality-many membership.
                 (.set cells e (if (:many? spec) (conj (or (.get cells e) #{}) v) v))
-                (assoc! directory e (conj (get directory e #{}) a))))
-        directory (reduce (fn [dir form]
-                            (if (map? form)
-                              (entity-map db dir form add)
-                              (let [[_ e a v] form] (check-id e) (add dir e a v))))
-                          (transient {}) tx)]
-    (if (zero? (count directory))
+                (if existing columns (assoc columns a cells))))
+        staged (reduce (fn [cols form]
+                         (if (map? form)
+                           (entity-map db cols form add)
+                           (let [[_ e a v] form] (check-id e) (add cols e a v))))
+                       {} tx)]
+    (if (empty? staged)
       db
-      (reduce-kv load-column (assoc db :directory (persistent! directory)) @columns))))
+      (let [directory (volatile! (transient {}))
+            loaded (reduce-kv (partial load-column directory) db staged)
+            by-id (persistent! @directory)]
+        (assoc loaded :directory by-id :field-sets (field-sets by-id))))))
 
 (defn load-initial
   "An empty database without readers needs neither a change report nor old
@@ -183,6 +208,28 @@
         d fields))
      {} cells)))
 
+(defn- change-fields [db e old fields]
+  ;; One immutable representative per live set, local to the snapshot.
+  ;; Value replacements and changes to an existing many-valued field skip this.
+  (let [pool (:field-sets db)
+        pool (if old
+               (let [n (second (get pool old))]
+                 (if (== n 1) (dissoc pool old) (assoc pool old [old (dec n)])))
+               pool)
+        directory (:directory db)]
+    (if (empty? fields)
+      (assoc db :directory (dissoc directory e) :field-sets pool)
+      (let [[shared n] (or (get pool fields) [fields 0])]
+        (assoc db :directory (assoc directory e shared)
+               :field-sets (assoc pool shared [shared (inc n)]))))))
+
+(defn- remove-one [db e a]
+  (let [old (get (:directory db) e)]
+    (change-fields db e old (disj old a))))
+
+(defn remove-field [db a ids]
+  (reduce #(remove-one %1 %2 a) db ids))
+
 (defn publish
   "Install one net attribute change. Check constraints against the complete new table."
   [db a changes]
@@ -199,20 +246,16 @@
                    (fn [m [e v] w]
                      (when (and (:unique? spec) (pos? w)) (check-unique spec a t v))
                      (assoc m e (or (pos? w) (get m e false))))
-                   {} changes)
-          directory
-          (reduce-kv
-           (fn [m e added?]
-             (when (and derived-one? added? (> (count (storage/lookup t e)) 1))
-               (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
-             (cond
-               (and added? (contains? (get m e) a)) m
-               added? (update m e (fnil conj #{}) a)
-               (seq (storage/lookup t e)) m
-               :else (let [ks (disj (get m e) a)]
-                       (if (seq ks) (assoc m e ks) (dissoc m e)))))
-           (:directory db) touched)]
-      (-> db (assoc-in [:tables a] t) (assoc :directory directory)))))
+                   {} changes)]
+      (reduce-kv
+       (fn [d e added?]
+         (when (and derived-one? added? (> (count (storage/lookup t e)) 1))
+           (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
+         (if added?
+           (let [old (get (:directory d) e)]
+             (if (contains? old a) d (change-fields d e old (conj (or old #{}) a))))
+           (if (seq (storage/lookup t e)) d (remove-one d e a))))
+       (assoc-in db [:tables a] t) touched))))
 
 (defn pull [db attrs e]
   (check-id e)

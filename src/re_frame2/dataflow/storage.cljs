@@ -8,12 +8,15 @@
 ;; The last snapshot to drop a token also releases its payload for collection.
 (defonce ^:private buffers (js/WeakMap.))
 
-(deftype ^:private Block [es vs dictionary])
+(deftype ^:private Block [base es vs dictionary])
 
 (defn- block [token] (.get buffers token))
-(defn- length [^Block b] (.-length (.-es b)))
+(defn- length [^Block b] (.-length (or (.-vs b) (.-dictionary b))))
+(defn- entity-at [^Block b i]
+  (+ (.-base b) (if-some [es (.-es b)] (aget es i) i)))
 (defn- block-bytes [^Block b]
-  (+ (.-byteLength (.-es b)) (if-some [vs (.-vs b)] (.-byteLength vs) 0)))
+  (+ (if-some [es (.-es b)] (.-byteLength es) 0)
+     (if-some [vs (.-vs b)] (.-byteLength vs) 0)))
 (defn- value-at [^Block b i]
   (let [v (if-some [vs (.-vs b)] (aget vs i) i)]
     (if-some [dict (.-dictionary b)] (aget dict v) v)))
@@ -76,14 +79,24 @@
     (.set buffers token b)
     token))
 
+(defn- consecutive? [rows start n base]
+  ;; Endpoint equality alone cannot rule out a duplicate ID and a gap.
+  (loop [i 1]
+    (or (== i n)
+        (and (== (+ base i) (nth (aget rows (+ start i)) 0))
+             (recur (inc i))))))
+
 (defn- add-block [table rows start end]
   (let [n (- end start)
-        es (js/Uint32Array. n)
+        base (nth (aget rows start) 0)
+        span (- (nth (aget rows (dec end)) 0) base)
+        es (when-not (and (== span (dec n)) (consecutive? rows start n base))
+             (code-buffer (inc span) n))
         [vs dict] (value-column (:type table) rows start n)
-        b (Block. es vs dict)]
-    (dotimes [i n] (aset es i (nth (aget rows (+ start i)) 0)))
+        b (Block. base es vs dict)]
+    (when es (dotimes [i n] (aset es i (- (nth (aget rows (+ start i)) 0) base))))
     (-> table
-        (update :blocks assoc (aget es 0) (seal b))
+        (update :blocks assoc base (seal b))
         (update :rows + n)
         (update :bytes + (block-bytes b)))))
 
@@ -148,7 +161,8 @@
                     (if (fresh? token)
                       (let [^Block b (block token)
                             dict (.-dictionary b)]
-                        (cond-> (-> m (update :blocks inc) (add-buffer (.-es b)))
+                        (cond-> (update m :blocks inc)
+                          (.-es b) (add-buffer (.-es b))
                           (.-vs b) (add-buffer (.-vs b))
                           (fresh? dict) (update :dictionary-entries + (alength dict))))
                       m))]
@@ -175,26 +189,40 @@
           (recur lo mid)))
       lo)))
 
+(defn- first-row [^Block b e]
+  (let [offset (- e (.-base b))
+        es (.-es b)]
+    (if es
+      (let [i (lower-bound es offset)]
+        (when (and (< i (alength es)) (== offset (aget es i))) i))
+      (when (and (js/Number.isInteger offset) (<= 0 offset) (< offset (length b)))
+        offset))))
+
+(defn- single-row [b e]
+  (when-some [i (first-row b e)]
+    (when (or (= (inc i) (length b)) (not= e (entity-at b (inc i)))) i)))
+
 (defn lookup
-  "All values for e. One tree search and one binary search locate the run."
+  "Find the block, then use arithmetic or binary search to locate e's run."
   [{:keys [blocks]} e]
   (if-let [[_ token] (floor-entry blocks e)]
-    (let [^Block b (block token)
-          es (.-es b)]
-      (loop [i (lower-bound es e) result #{}]
-        (if (and (< i (alength es)) (== (aget es i) e))
-          (recur (inc i) (conj result (value-at b i)))
-          result)))
+    (let [b (block token)]
+      (if-some [start (first-row b e)]
+        (loop [i start result #{}]
+          (let [out (conj result (value-at b i))
+                j (inc i)]
+            (if (and (< j (length b)) (== (entity-at b j) e))
+              (recur j out)
+              out)))
+        #{}))
     #{}))
 
 (defn lookup-one
   "On a single-valued attribute absence is nil. False is a stored value."
   [{:keys [blocks]} e]
   (when-let [[_ token] (floor-entry blocks e)]
-    (let [^Block b (block token)
-          es (.-es b)
-          i (lower-bound es e)]
-      (when (and (< i (alength es)) (== e (aget es i))) (value-at b i)))))
+    (let [b (block token)]
+      (when-some [i (first-row b e)] (value-at b i)))))
 
 (defn string-block
   "Inspect the block containing this entity. Copy into persistent values so
@@ -203,15 +231,14 @@
   (when-not (and (= type :string) (js/Number.isInteger e) (<= 1 e 4294967295))
     (throw (ex-info "Expected a string attribute and a positive uint32 ID" {})))
   (when-let [[_ token] (floor-entry blocks e)]
-    (let [^Block b (block token)
-          es (.-es b)]
-      (when (== e (aget es (lower-bound es e)))
-        {:entities (vec (array-seq es))
+    (let [^Block b (block token)]
+      (when (some? (first-row b e))
+        {:entities (mapv #(entity-at b %) (range (length b)))
          :strings (vec (array-seq (.-dictionary b)))
          :codes (when-some [vs (.-vs b)] (vec (array-seq vs)))}))))
 
 (defn- row-at [^Block b i]
-  [(aget (.-es b) i) (value-at b i)])
+  [(entity-at b i) (value-at b i)])
 
 (defn- block-seq [table rows]
   (eduction (mapcat (fn [[_ token]] (rows (block token)))) (:blocks table)))
@@ -228,7 +255,7 @@
   (eduction (dedupe)
             (block-seq table
                        (fn [^Block b]
-                         (eduction (map #(aget (.-es b) %)) (range (length b)))))))
+                         (eduction (map #(entity-at b %)) (range (length b)))))))
 
 (defn- add-count! [counts v n]
   (assoc! counts v (+ n (get counts v 0))))
@@ -267,14 +294,14 @@
 
 (defn- count-selected-block! [m ^Block b ids start]
   ;; Hold a matching ID until every value for that entity has contributed.
-  (let [es (.-es b) vs (.-vs b) dict (.-dictionary b)
+  (let [vs (.-vs b) dict (.-dictionary b)
         values (or vs dict)
         bins (when (and dict vs) (js/Uint32Array. (alength dict)))
         n (length b) end (alength ids)]
     (loop [i 0 j start m m]
       (if (or (== i n) (== j end))
         [(if bins (merge-bins! m dict bins) m) j]
-        (let [e (aget es i) id (aget ids j)]
+        (let [e (entity-at b i) id (aget ids j)]
           (cond
             (< e id) (recur (inc i) j m)
             (> e id) (recur i (inc j) m)
@@ -291,7 +318,7 @@
                (let [^Block b (block token)]
                  (cond
                    (== j (alength ids)) (reduced state)
-                   (< (aget (.-es b) (dec (length b))) (aget ids j)) state
+                   (< (entity-at b (dec (length b))) (aget ids j)) state
                    :else (count-selected-block! m b ids j))))]
     (persistent! (first (reduce-kv step [(transient {}) 0] blocks)))))
 
@@ -315,21 +342,21 @@
         (= (aget dict i) x) i
         :else (recur (inc i))))))
 
-(defn- emit! [out j es i]
-  ;; No E vector means the caller needs row offsets. For membership, emit a
+(defn- emit! [out j source i]
+  ;; No source block means the caller needs row offsets. For membership, emit a
   ;; run's E only once, even when several values satisfy the predicate.
-  (let [x (if es (aget es i) i)]
-    (if (and es (pos? j) (== x (aget out (dec j))))
+  (let [x (if source (entity-at source i) i)]
+    (if (and source (pos? j) (== x (aget out (dec j))))
       j
       (do (aset out j x) (inc j)))))
 
-(defn- emit-code! [out j es vs code]
+(defn- emit-code! [out j source vs code]
   (cond
     (neg? code) j
-    (nil? vs) (emit! out j es code)
+    (nil? vs) (emit! out j source code)
     :else (loop [i (.indexOf vs code) j j]
             (if (== -1 i) j
-                (recur (.indexOf vs code (inc i)) (emit! out j es i))))))
+                (recur (.indexOf vs code (inc i)) (emit! out j source i))))))
 
 (defn- text-codes! [mask dict pred k]
   ;; -1 = no matches, -2 = several, nonnegative = the sole matching code.
@@ -341,26 +368,27 @@
         (aset mask i (if hit? 1 0))
         (recur (inc i) (if hit? (if (== -1 match) i -2) match))))))
 
-(defn- emit-dict! [out used es ^Block b op pred k scratch]
-  (let [dict (.-dictionary b)
+(defn- emit-dict! [out used ids? ^Block b op pred k scratch]
+  (let [source (when ids? b)
+        dict (.-dictionary b)
         vs (.-vs b)
         n (length b)]
     (cond
-      (= op '=) (emit-code! out used es vs (code-for dict k))
+      (= op '=) (emit-code! out used source vs (code-for dict k))
 
       (= op 'not=)
       (let [code (code-for dict k)]
         (loop [i 0 j used]
           (if (== i n) j
               (recur (inc i) (if (== code (if vs (aget vs i) i))
-                               j (emit! out j es i))))))
+                               j (emit! out j source i))))))
 
       ;; In a distinct string block each code is already a row offset.
       (nil? vs)
       (loop [i 0 j used]
         (if (== i n) j
             (recur (inc i) (if (pred (aget dict i) k)
-                             (emit! out j es i) j))))
+                             (emit! out j source i) j))))
 
       :else
       (let [mask (if (and scratch (<= (alength dict) (alength scratch)))
@@ -370,8 +398,8 @@
           (loop [i 0 j used]
             (if (== i n) j
                 (recur (inc i) (if (== 1 (aget mask (aget vs i)))
-                                 (emit! out j es i) j))))
-          (emit-code! out used es vs code))))))
+                                 (emit! out j source i) j))))
+          (emit-code! out used source vs code))))))
 
 (defn- matching-offsets [^Block b op k pred typed-int?]
   (let [vs (.-vs b)]
@@ -379,7 +407,7 @@
       typed-int? (simd/select-i32 vs op k)
       (.-dictionary b)
       (let [out (array)]
-        (emit-dict! out 0 nil b op pred k nil)
+        (emit-dict! out 0 false b op pred k nil)
         out)
       :else (offsets-where (length b) #(pred (aget vs %) k)))))
 
@@ -387,6 +415,20 @@
   (let [offsets (matching-offsets b op k pred typed-int?)]
     (when (pos? (alength offsets))
       (eduction (map #(row-at b (aget offsets %))) (range (alength offsets))))))
+
+(defn- emit-positions! [out used ^Block b offsets]
+  (let [n (if offsets (alength offsets) (length b))]
+    (if (.-es b)
+      (loop [i 0 j used]
+        (if (== i n) j
+            (recur (inc i) (emit! out j b (if offsets (aget offsets i) i)))))
+      ;; Consecutive IDs cannot repeat. Translate a whole run without
+      ;; consulting the previous result or looking up an ID for each row.
+      (let [base (.-base b)]
+        (if offsets
+          (dotimes [i n] (aset out (+ used i) (+ base (aget offsets i))))
+          (dotimes [i n] (aset out (+ used i) (+ base i))))
+        (+ used n)))))
 
 (defn- scan-ids [table op k]
   (let [out (js/Uint32Array. (:rows table))
@@ -396,15 +438,10 @@
                   (js/Uint8Array. (min (:rows table) (:block-size table))))
         append
         (fn [used _ token]
-          (let [^Block b (block token)
-                es (.-es b)]
+          (let [^Block b (block token)]
             (if (and op (.-dictionary b))
-              (emit-dict! out used es b op pred k scratch)
-              (let [offsets (when op (matching-offsets b op k pred int?))
-                    n (if op (alength offsets) (length b))]
-                (loop [i 0 j used]
-                  (if (== i n) j
-                      (recur (inc i) (emit! out j es (if op (aget offsets i) i)))))))))]
+              (emit-dict! out used true b op pred k scratch)
+              (emit-positions! out used b (when op (matching-offsets b op k pred int?))))))]
     (.subarray out 0 (reduce-kv append 0 (:blocks table)))))
 
 (defn select-ids
@@ -470,21 +507,18 @@
         vs (.-vs b)
         dict (.-dictionary b)]
     (if-not dict
-      (Block. es (changed-copy vs i v) nil)
+      (Block. (.-base b) es (changed-copy vs i v) nil)
       (let [code (code-for dict v)
             old (if vs (aget vs i) i)
             sole? (or (nil? vs) (and (= i (.indexOf vs old)) (= -1 (.indexOf vs old (inc i)))))]
         (cond
-          (and sole? (= code -1)) (Block. es vs (changed-copy dict old v))
-          (and (not sole?) (>= code 0)) (Block. es (changed-copy vs i code) dict))))))
+          (and sole? (= code -1)) (Block. (.-base b) es vs (changed-copy dict old v))
+          (and (not sole?) (>= code 0)) (Block. (.-base b) es (changed-copy vs i code) dict))))))
 
 (defn- replacement-site [^Block b delta e]
   ;; An existing entity with a single row, effectively retracted here.
-  (let [es (.-es b)
-        i (lower-bound es e)]
-    (when (and (== e (aget es i)) (not= e (aget es (inc i)))
-               (= -1 (get delta [e (value-at b i)])))
-      i)))
+  (when-some [i (single-row b e)]
+    (when (= -1 (get delta [e (value-at b i)])) i)))
 
 (defn- replace-batch [^Block b additions delta]
   ;; All additions must replace different retracted rows. Any ambiguity or
@@ -507,7 +541,7 @@
         ;; Every old code must remain in use. Direct strings must stay
         ;; distinct. These are the same check on the number of values.
         (when (or (nil? dict) (= (alength dict) (.-size (js/Set. out))))
-          (if vs (Block. es out dict) (Block. es nil out)))))))
+          (if vs (Block. (.-base b) es out dict) (Block. (.-base b) es nil out)))))))
 
 (defn- replacement [b additions removed delta]
   (when (= removed (alength additions))
@@ -524,10 +558,8 @@
         e (nth p 0)]
     (when (and (= e (nth q 0)) (= w (- x)))
       (let [[k token] (floor-entry (:blocks t) e)
-            ^Block b (block token)
-            es (.-es b)
-            i (lower-bound es e)]
-        (when (or (= (inc i) (alength es)) (not= e (aget es (inc i))))
+            b (block token)]
+        (when-some [i (single-row b e)]
           (when-let [patched (replace-value b i (nth (if (pos? w) p q) 1))]
             (assoc-in t [:blocks k] (seal patched))))))))
 

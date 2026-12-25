@@ -14,7 +14,7 @@
   (when-not (map? schema)
     (throw (ex-info "Schema must be a map" {})))
   (reduce-kv facts/add-attribute
-             {:schema {} :tables {} :directory {} :plans {} :order []
+             {:schema {} :tables {} :directory {} :field-sets {} :plans {} :order []
               :derived #{} :views {} :arrangements {}}
              schema))
 
@@ -192,12 +192,7 @@
                    (update :schema dissoc k)
                    (update :tables dissoc k)
                    (update :derived disj k)
-                   (update :directory
-                           (fn [m]
-                             (reduce (fn [m e]
-                                       (let [fields (disj (get m e) k)]
-                                         (if (seq fields) (assoc m e fields) (dissoc m e))))
-                                     m (into #{} (map first) tuples)))))
+                   (facts/remove-field k (into #{} (map first) tuples)))
                db)]
       (-> db
           (update :order #(filterv (partial not= k) %))

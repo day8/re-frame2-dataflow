@@ -27,10 +27,10 @@
         repeat-c (d/db-with repeat-b [[:db/add 1 :label "c"]])
         distinct (d/db-with repeat-c [[:db/add 1 :label "f"]])
         stats #(d/retained-info % :label)]
-    (is (= {:blocks 1 :buffers 1 :bytes 16 :dictionary-entries 4} (stats [parent parent])))
-    (is (= {:blocks 2 :buffers 1 :bytes 16 :dictionary-entries 8} (stats [parent rename])))
-    (is (= {:blocks 2 :buffers 3 :bytes 24 :dictionary-entries 3} (stats [repeat-b repeat-c])))
-    (is (= 16 (:bytes (d/table-info distinct :label))))
+    (is (= {:blocks 1 :buffers 0 :bytes 0 :dictionary-entries 4} (stats [parent parent])))
+    (is (= {:blocks 2 :buffers 0 :bytes 0 :dictionary-entries 8} (stats [parent rename])))
+    (is (= {:blocks 2 :buffers 2 :bytes 8 :dictionary-entries 3} (stats [repeat-b repeat-c])))
+    (is (= 0 (:bytes (d/table-info distinct :label))))
     (is (= ["a" "e" "b" "c" "f"]
            (mapv #(:label (d/pull % [:label] 1)) [parent rename repeat-b repeat-c distinct])))
     (is (= #{[1] [2]} (d/q '[:find ?e :where [?e :label "b"]] repeat-b)))
@@ -50,7 +50,7 @@
         merged (d/db-with initial [[:db/add 1 :label "b"] [:db/add 3 :label "b"]
                                    [:db/add 5 :label "f"] [:db/add 6 :label "g"]])
         split (d/db-with initial [[:db/add 1 :label "u"] [:db/add 3 :label "v"]])]
-    (is (= {:blocks 4 :buffers 4 :bytes 40 :dictionary-entries 10}
+    (is (= {:blocks 4 :buffers 2 :bytes 8 :dictionary-entries 10}
            (d/retained-info [initial child] :label)))
     (is (= ["b" "a" "a" "b" "e" "h" "g" "f"] (mapv second (d/datoms child :label))))
     (is (= ["b" "b" "b" "b" "f" "g" "g" "h"] (mapv second (d/datoms merged :label))))
@@ -72,7 +72,7 @@
         direct (d/db-with wide [[:db/add 2 :label "new/2"]])
         branch (d/db-with wide [[:db/add 1 :label "id/0"]])
         typed-bytes #(:bytes (d/table-info % :label))]
-    (is (= (mapv #(* 258 %) [5 6 4 5]) (mapv typed-bytes [before wide direct branch])))
+    (is (= (mapv #(* 258 %) [1 2 0 1]) (mapv typed-bytes [before wide direct branch])))
     (is (= [#{} #{[1]} #{[1] [2]} #{}] (mapv #(d/view % :ids) [before wide direct branch])))
     (is (= (vec (d/datoms before :label)) (vec (d/datoms branch :label))))
     (doseq [db [before wide direct branch]]

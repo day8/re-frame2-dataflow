@@ -145,7 +145,7 @@
           <pre id="column-query"></pre>
           <p class="sub">A fresh query returns the matching IDs highlighted above. The office totals come from a separate materialised view.</p>
           <pre>[:find ?city (count ?e) :where [?e :office ?city]]</pre>
-          <p class="sub">Each ID uses four bytes. Typed bytes include the IDs and any code array. JavaScript stores the strings and other objects separately.</p>
+          <p class="sub">IDs 101 through 106 follow from position. Typed bytes count only the code array here. Strings and other objects use separate memory.</p>
         </details>
         <a href="#title">Back to employees ↑</a>
       </section>

@@ -23,7 +23,7 @@
         (is (= rows (vec (s/entries table))))
         (is (= rows (seq (s/entries table))))
         (is (= index? (:indexed? info)))
-        (is (= (* (count rows) (+ 4 width)) (:bytes info)))
+        (is (= (* (count rows) width) (:bytes info)))
         (is (empty? (s/lookup table 4294967295)))
         (is (empty? (s/seek-value table ::absent)))
         (doseq [[e v] rows]
@@ -38,7 +38,7 @@
     (let [rows (mapv #(vector % (str "name-" (mod % n))) (range 1 (+ 2 n)))
           t (add-all {:type :string} rows)]
       (is (= rows (vec (s/entries t))))
-      (is (= (* (inc n) (+ width 4)) (:bytes (s/table-info t)))))))
+      (is (= (* (inc n) width) (:bytes (s/table-info t)))))))
 
 (deftest snapshot-sharing
   (let [base (add-all {:type :int :block-size 4 :index? true}
@@ -57,8 +57,50 @@
     (is (= #{7} (s/seek-value left 700)))
     (is (empty? (s/seek-value removed 700)))
     (is (= 12 (:rows (s/table-info removed))))
-    (is (= 96 (:bytes (s/table-info removed))))
+    (is (= 48 (:bytes (s/table-info removed))))
     (is (= [1 2 3 4 9 10 11 12 13 14 15 16] (vec (s/ids removed))))))
+
+(deftest block-offset-boundaries
+  (doseq [[a b width] [[1 256 1] [1 257 2] [1 65536 2] [1 65537 4] [4294901760 4294967295 2]
+                       [4294901759 4294967295 4] [1 4294967295 4]]]
+    (let [rows [[a 1] [b 2]]
+          t (add-all {:type :int} rows)]
+      (is (= (* 2 (+ width 4)) (:bytes (s/table-info t))))
+      (is (= rows (vec (s/entries t))))
+      (is (= [a b] (vec (s/ids t)) (vec (s/select-ids t '> 0))))
+      (is (= 2 (s/lookup-one t b)))
+      (is (nil? (s/lookup-one t (dec b))))
+      (is (= {2 1} (s/selected-counts t (js/Uint32Array. #js [b]))))))
+  (let [initial (add-all {:type :int} [[500 1] [66035 2]])
+        wide (s/apply-delta initial {[499 3] 1})
+        child (s/apply-delta wide {[499 3] -1})
+        moved (s/apply-delta child {[500 1] -1 [63000 7] 1})]
+    (is (= [12 24 12 12] (mapv :bytes [initial wide child moved])))
+    (is (= [[63000 7] [66035 2]] (vec (s/entries moved))))
+    (is (= [[499 3] [500 1] [66035 2]] (vec (s/entries wide))))
+    (is (= [[500 1] [66035 2]] (vec (s/entries child)) (vec (s/entries initial)))))
+  ;; A duplicate and a gap cancel out when comparing the endpoints.
+  (let [t (add-all {:type :int :many? true} [[100 1] [100 2] [102 3]])
+        next (s/apply-delta t {[100 2] -1 [100 4] 1})]
+    (is (= #{1 4} (s/lookup next 100)))
+    (is (= #{} (s/lookup next 101)))
+    (is (= [100 102] (vec (s/select-ids next '> 0))))))
+
+(deftest deletion-and-repacking
+  (let [base (add-all {:type :int} (mapv #(vector % %) (range 1 1025)))
+        gap (s/apply-delta base {[19 19] -1})
+        back (s/apply-delta gap {[19 19] 1})
+        tail (s/apply-delta base {[512 512] -1})]
+    (is (= [4096 5114 4096 4092] (mapv :bytes [base gap back tail])))
+    (is (= 1 (s/shared-blocks base gap) (s/shared-blocks gap back)))
+    (is (= 19 (s/lookup-one base 19) (s/lookup-one back 19)))
+    (is (nil? (s/lookup-one gap 19)))
+    (is (nil? (s/lookup-one base 100.5)))
+    (is (nil? (s/lookup-one tail 512)))
+    (is (= 513 (s/lookup-one tail 513))))
+  (let [t (add-all {:type :int} [[4294967294 2] [4294967295 3]])]
+    (is (= 8 (:bytes t)))
+    (is (= [4294967294 4294967295] (vec (s/select-ids t '> 0))))))
 
 (deftest many-valued-boundaries
   (let [targets (range 10 50)

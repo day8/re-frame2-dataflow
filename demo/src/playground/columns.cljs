@@ -64,7 +64,7 @@
     (text! "column-detail"
            (if codes
              "The view counts people by city. Each person has a one-byte office code. If no city matches, the scan can skip all six codes."
-             "Each name occurs once. The engine stores the names in row order and leaves out the code array."))
+             "Each name occurs once. Consecutive IDs come from position, so the six names need no typed ID or code array. The strings still use memory."))
     (text! "column-size" (str (:bytes (d/table-info db attr)) " typed bytes · "
                               (count strings) " string slots"))
     (text! "relocate" (if (= bob "Sydney") "Move Bob to Perth" "Move Bob to Sydney"))

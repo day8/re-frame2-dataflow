@@ -26,6 +26,54 @@
       (is (= (d/q query reference) (d/q query loaded))))
     (is (empty? (:directory blank)))))
 
+(defn- check-directory [db]
+  (let [by-id (reduce (fn [m a]
+                        (reduce (fn [out [e _]] (update out e (fnil conj #{}) a))
+                                m (d/datoms db a)))
+                      {} (keys (:schema db)))]
+    (is (= by-id (:directory db)))
+    (is (= (count (set (vals by-id))) (count (:field-sets db))))
+    (is (nil? (first (remove (fn [[fields n]] (= n (second (get (:field-sets db) fields))))
+                             (frequencies (vals by-id))))))
+    (is (nil? (first (remove (fn [[_ attrs]] (identical? attrs (first (get (:field-sets db) attrs))))
+                             (:directory db)))))))
+
+(deftest directory-sharing-across-edits
+  (let [db (d/db-with (d/empty-db schema)
+                      [{:db/id 1 :name "Ada" :tags [:a :b :b]}
+                       {:db/id 2 :tags [:x] :name "May"}
+                       [:db/add 3 :name "Joe"] [:db/add 3 :tags 5]
+                       {:db/id 4 :tags []}])
+        both (get-in db [:directory 1])
+        same (d/db-with db [[:db/retract 1 :tags :a] [:db/add 3 :name "Mo"]])
+        one (d/db-with same [[:db/retract 1 :tags :b]])
+        back (d/db-with one [[:db/add 1 :tags 42] {:db/id 4 :tags [0] :name "Lou"}])
+        view (d/derive back :copy {:type :string} '[:find ?e ?s :where [?e :name ?s]])
+        dropped (d/drop-view view :copy)
+        branch (d/db-with one [[:db/retractEntity 2] [:db/retractEntity 3]])
+        gone (d/db-with branch [[:db/retractEntity 1]])]
+    (is (identical? (:directory db) (:directory same)))
+    (is (identical? (:field-sets db) (:field-sets same)))
+    (is (every? #(identical? both (get-in back [:directory %])) [1 2 3 4]))
+    (is (= #{:name} (get-in one [:directory 1])))
+    (is (= #{:name :tags} (get-in db [:directory 1])))
+    (is (empty? (:field-sets gone)))
+    (is (= (d/snapshot back) (d/snapshot dropped)))
+    (doseq [x [db same one back view dropped branch gone (d/restore (d/snapshot view))]]
+      (check-directory x))))
+
+(deftest different-attribute-combinations
+  (let [attrs (mapv #(keyword (str "k" %)) (range 10))
+        row (fn [e] (reduce-kv (fn [r bit a] (if (bit-test e bit) (assoc r a e) r))
+                                {:db/id e} attrs))
+        init (d/empty-db (zipmap attrs (repeat {:type :int})))
+        tx (mapv row (range 1 2049))
+        loaded (d/db-with init tx)
+        edited (:db-after (d/with init tx))
+        child (d/db-with loaded (mapv #(vector :db/retractEntity %) (range 1 1025)))]
+    (is (= 1023 (count (:field-sets loaded))))
+    (doseq [db [loaded edited child]] (check-directory db))))
+
 (deftest initial-load-and-ordered-editor-agree
   (let [rows (mapv (fn [e] {:db/id e :code (str "c/" e) :mentor (inc (mod e 5))
                             :enabled (odd? e) :tags [false e {:id e} {:id e}]})
