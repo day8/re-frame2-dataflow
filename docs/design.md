@@ -34,10 +34,24 @@ To trace a fresh `d/q` instead, start at `compile-query` and `batch` in
 use the same query compiler. [`live.cljs`](../src/re_frame2/dataflow/live.cljs)
 ties their plans to re-frame2 reactions.
 
-The library has 14 handwritten ClojureScript files (2,166 lines) and a
-40-line [C kernel](../wasm/select.c) for optional SIMD. This count includes
+The library has 15 handwritten ClojureScript files (2,909 lines) and a
+70-line [C kernel](../wasm/select.c) for optional SIMD. This count includes
 comments and blank lines. It excludes the generated Wasm byte array,
 tests, tools and sample apps. The core requires only ClojureScript.
+
+### From attribute edits to one directory update
+
+[`facts.cljs`](../src/re_frame2/dataflow/facts.cljs) checks the net changes
+against each new table. It collects the final field set of each affected
+entity across the base attributes. A five-field deletion can then remove
+one directory entry. A change of value in an existing field can reuse the
+directory unchanged. Derived attributes publish in dependency order.
+
+[`directory.cljs`](../src/re_frame2/dataflow/directory.cljs) groups those
+edits by ID range. A [packed page](storage.md#how-the-directory-stores-fields)
+can share its field-set dictionary when every code remains in use. Page
+boundaries depend on entity IDs. EV block boundaries depend on row counts,
+so matching two attributes by position requires an independent alignment check.
 
 ## Invariants
 
