@@ -1,6 +1,7 @@
 (ns re-frame2.dataflow.pages-test
   (:require [cljs.test :refer-macros [deftest is]]
-            [re-frame2.dataflow :as d]))
+            [re-frame2.dataflow :as d]
+            [re-frame2.dataflow.directory :as directory]))
 
 (deftest pages-and-promotion
   (let [fields (mapv #(keyword (str "k" %)) (range 8))
@@ -81,3 +82,29 @@
     (is (= #{"y"} (:tags (d/pull values '[*] 1))))
     (doseq [db [root dense sparse changed values branch scattered restored]]
       (verify-directory db))))
+
+(deftest publish-one-directory-change-per-base-entity
+  (let [db (d/db-with (d/empty-db {:a {:type :boolean} :b {:type :int}
+                                   :tags {:type :string :many? true} :new {:type :string}})
+                      (mapv (fn [i] {:db/id i :a true :b i :tags ["one" "two"]})
+                            (range 1 1025)))
+        patch directory/patch
+        seen (volatile! [])
+        tx [[:db/retractEntity 1] [:db/retractEntity 2] [:db/add 2 :new "new"]
+            [:db/retract 3 :tags "one"] [:db/retract 4 :b] [:db/add 4 :new "four"]
+            [:db/add 513 :a false] [:db/retractEntity 1024]]
+        report (with-redefs [directory/patch (fn [dir updates]
+                                               (vswap! seen conj (set (js/Array.from (.keys updates))))
+                                               (patch dir updates))]
+                 (d/with db tx))
+        child (:db-after report)]
+    (is (= [#{1 2 4 1024}] @seen))
+    (is (identical? db (:db-before report)))
+    (is (nil? (d/pull child '[*] 1)))
+    (is (= {:db/id 2 :new "new"} (d/pull child '[*] 2)))
+    (is (= #{"two"} (:tags (d/pull child '[*] 3))))
+    (is (false? (:a (d/pull child '[*] 513))))
+    (is (= #{[1020]} (d/q '[:find (count ?e) :where [?e :a _] [?e :b _]] child)))
+    (is (= #{[1024]} (d/q '[:find (count ?e) :where [?e :a _] [?e :b _]] db)))
+    (verify-directory child)
+    (verify-directory db)))

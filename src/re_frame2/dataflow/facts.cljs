@@ -203,61 +203,68 @@
         d fields))
      {} cells)))
 
-(defn- change-fields [pool changes e old fields]
-  ;; Keep one representative per live combination. The directory is sealed
-  ;; after visiting the distinct affected IDs of this attribute.
-  (let [pool (if old
-               (let [n (second (get pool old))]
-                 (if (== n 1) (dissoc pool old) (assoc pool old [old (dec n)])))
-               pool)]
-    (if (empty? fields)
-      (do (.set changes e nil) pool)
-      (let [[shared n] (or (get pool fields) [fields 0])]
-        (.set changes e shared)
-        (assoc pool shared [shared (inc n)])))))
-
-(defn- install-fields [db edits pool]
-  (if (zero? (.-size edits)) db
-      (assoc db :directory (directory/patch (:directory db) edits) :field-sets pool)))
+(defn- install-fields [db edits]
+  ;; Only publish the final field set of each entity. Removing five fields
+  ;; from one entity must not rewrite its directory page five times.
+  (if (zero? (.-size edits))
+    db
+    (let [pool (volatile! (:field-sets db)) dir (:directory db)]
+      (.forEach edits
+                (fn [fields e]
+                  (when-let [old (get dir e)]
+                    (let [n (second (get @pool old))]
+                      (if (== n 1) (vswap! pool dissoc old)
+                          (vswap! pool assoc old [old (dec n)]))))
+                  (if (empty? fields)
+                    (.set edits e nil)
+                    (let [[shared n] (or (get @pool fields) [fields 0])]
+                      (.set edits e shared)
+                      (vswap! pool assoc shared [shared (inc n)])))))
+      (assoc db :directory (directory/patch dir edits) :field-sets @pool))))
 
 (defn remove-field [db a ids]
-  (let [edits (js/Map.)
-        pool (reduce (fn [pool e]
-                       (let [old (get (:directory db) e)]
-                         (change-fields pool edits e old (disj old a))))
-                     (:field-sets db) ids)]
-    (install-fields db edits pool)))
+  (let [edits (js/Map.)]
+    (doseq [e ids] (.set edits e (disj (get (:directory db) e) a)))
+    (install-fields db edits)))
 
-(defn publish
-  "Install one net attribute change. Check constraints against the complete new table."
-  [db a changes]
+(defn- stage-column [edits db a changes]
   (if (empty? changes)
     db
     (let [spec (get-in db [:schema a])
-          _ (when (contains? (:derived db) a)
+          derived? (contains? (:derived db) a)
+          _ (when derived?
               (doseq [[[e v] w] changes :when (pos? w)]
                 (check-id e)
                 (check-value spec a v)))
           t (storage/apply-delta (table db a) changes)
-          derived-one? (and (not (:many? spec)) (contains? (:derived db) a))
-          edits (js/Map.)
+          many? (:many? spec)
+          dir (:directory db)
           touched (reduce-kv
                    (fn [m [e v] w]
                      (when (and (:unique? spec) (pos? w)) (check-unique spec a t v))
                      (assoc m e (or (pos? w) (get m e false))))
-                   {} changes)
-          pool (reduce-kv
-                (fn [pool e added?]
-                  (when (and derived-one? added? (> (count (storage/lookup t e)) 1))
-                    (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
-                  (let [old (get (:directory db) e)]
-                    (cond
-                      added? (if (contains? old a) pool
-                                 (change-fields pool edits e old (conj (or old #{}) a)))
-                      (seq (storage/lookup t e)) pool
-                      :else (change-fields pool edits e old (disj old a)))))
-                (:field-sets db) touched)]
-      (install-fields (assoc-in db [:tables a] t) edits pool))))
+                   {} changes)]
+      (reduce-kv
+       (fn [_ e added?]
+         (when (and derived? (not many?) added? (> (count (storage/lookup t e)) 1))
+           (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
+         (let [fields (or (.get edits e) (get dir e) #{})]
+           (if added?
+             (when-not (contains? fields a) (.set edits e (conj fields a)))
+             (when (or (not many?) (empty? (storage/lookup t e)))
+               (.set edits e (disj fields a))))))
+       nil touched)
+      (assoc-in db [:tables a] t))))
+
+(defn publish
+  "Commit all base columns together. Publish derived columns individually
+   in dependency order so downstream readers see a complete snapshot."
+  ([db delta]
+   (let [edits (js/Map.)]
+     (install-fields (reduce-kv (partial stage-column edits) db delta) edits)))
+  ([db a changes]
+   (let [edits (js/Map.)]
+     (install-fields (stage-column edits db a changes) edits))))
 
 (defn pull [db attrs e]
   (check-id e)

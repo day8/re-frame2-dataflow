@@ -128,9 +128,8 @@
    attribute and view differences, and counts of changes at each active stage."
   [db tx]
   (let [delta (facts/transaction db tx)
-        next-db (reduce-kv (fn [d a edits]
-                             (-> d (facts/publish a edits) (query/maintain a edits)))
-                           db delta)
+        base (facts/publish db delta)
+        next-db (if (seq (:arrangements base)) (reduce-kv query/maintain base delta) base)
         report (reduce (partial step-plan db)
                        {:db next-db :changes delta :view-changes {} :updates delta :work {}}
                        (when (seq delta) (:order db)))]

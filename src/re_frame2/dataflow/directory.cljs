@@ -147,7 +147,7 @@
   (or (.get pages k) (let [p (js/Map.)] (.set pages k p) p)))
 
 (defn patch
-  "Publish at most one change per entity for an attribute. nil removes an ID."
+  "Publish at most one change per entity. nil removes an ID."
   [directory changes]
   (cond
     (zero? (.-size changes)) directory
