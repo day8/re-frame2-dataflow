@@ -96,6 +96,22 @@ That is 390 comparisons across six query shapes. Separate checks record the
 differences for selected pulls, references, missing IDs and undeclared
 attributes. Run `npm test` to repeat them.
 
+Run `npm run test:datascript` to check the native ClojureScript APIs
+in Chromium. The [browser suite](../bench/datascript/src/comparison/verify.cljs)
+compares both libraries with explicit answers for 12 small cases and
+exercises a snapshot regression adapted from DataScript issue 373.
+The latter checks Dataflow's original 4,096 indexed values after changes
+on two independent branches.
+
+A separate history runs 12 queries on an initial snapshot and 48 edits,
+branching from an earlier version every fifth step. Each edit gets three
+answers. DataScript runs the query, Dataflow runs it on a database with
+no views, and Dataflow reads it from a maintained view. The suite checks
+the exact added and removed tuples against the difference between the two
+DataScript answers, then rereads the parent and ultimately every saved
+version. The same command checks the [benchmark workloads](datascript-workloads.md)
+without collecting timings.
+
 For a migration, start with your actual queries and transactions. Compare
 result shapes as well as values, including missing facts, duplicate witnesses,
 replacements and retractions. The existing checks cannot establish general

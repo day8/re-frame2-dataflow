@@ -78,6 +78,8 @@ start with [the DataScript compatibility guide](datascript.md).
   explains how views and subscriptions share work.
 * [Dataflow and DataScript in Chromium](datascript-benchmarks.md) compares
   the same queries in both libraries and shows when a maintained view pays off.
+* [Finding performance bottlenecks](datascript-workloads.md) compares writes,
+  wider queries, ordered reads and graph updates across datasets and builds.
 * [When to add a reverse index](reverse-indexes.md) compares reads, writes
   and memory with the index off and on, from 1,000 to one million entities.
 * [Performance and verification](measurements.md) covers query costs,
