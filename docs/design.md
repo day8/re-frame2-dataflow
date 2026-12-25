@@ -104,7 +104,7 @@ It can discard the salary as soon as the comparison succeeds.
 
 1. Scan the salary column and keep qualifying IDs in ascending order.
    When several independent conditions apply, intersect their ID lists.
-2. Walk those IDs alongside the department column's ID vector. A person
+2. Walk those IDs alongside the department column's IDs. A person
    with no department contributes nothing. A person in two departments
    contributes once to each, even if two salaries passed the filter.
 3. Count dictionary codes within each block, then combine the occupied

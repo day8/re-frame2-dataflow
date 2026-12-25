@@ -83,7 +83,7 @@ qualify.
 | 100,000 | 2 → 0.063 | 13.1 → 11.6 | 2.05 → 1.4 |
 | 1,000,000 | 15.4 → 0.072 | 148.7 → 135.7 | 17.9 → 9.9 |
 
-Only equality uses the [reverse lookup](../src/re_frame2/dataflow/storage.cljs#L410-L419).
+Only equality uses the [reverse lookup](../src/re_frame2/dataflow/storage.cljs#L447-L456).
 The map has no ordering by salary. Both range queries scan the same
 integer column with either setting. In a separate check at one million
 employees, I reused one Chromium page for six loads (on, off, off, on,

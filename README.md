@@ -16,10 +16,10 @@ incrementally maintained Datalog views.
   scans, with optional [WebAssembly SIMD](docs/simd.md) for integer filters.
 * **Fast queries.** How many employees are on each team? With 16,384
   employees across 16 teams, our [Chromium benchmark](docs/measurements.md#counting-by-value)
-  returns all 16 headcounts in a median of **0.5 ms**.
+  returns all 16 headcounts in a median of **0.4 ms**.
 * **Small codebase and bundle.** The [implementation](docs/design.md#follow-one-edit)
   is about 2,300 lines. In our [sample app](docs/measurements.md#browser-bundle-size),
-  the database and a one-off query add **17.7 KiB** of gzipped JavaScript.
+  the database and a one-off query add **18.4 KiB** of gzipped JavaScript.
 * **Incremental updates.** The library uses ideas from [differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
   to keep materialised views up to date as facts are added or retracted.
 * **Standalone or with re-frame2.** [Query a snapshot directly](#2-ask-once)
@@ -49,10 +49,10 @@ salaries as packed integers? The implementation rests on three ideas.
 1. **An EV per A.** Each attribute (A) is the key to its own two-column
    table. Once we select `:salary`, all we need to store for each fact
    is an entity ID (E) and a value (V).
-2. **Two parallel vectors.** Within each block, one vector holds integer
-   IDs and the other holds the corresponding values. Salaries go straight
-   into a JavaScript `Int32Array`. Repeated strings use compact dictionary
-   codes.
+2. **Two parallel vectors.** Each position pairs an ID with its value.
+   For consecutive IDs the block needs only the first ID. Otherwise it
+   stores compact offsets. Salaries go straight into a JavaScript
+   `Int32Array`. Repeated strings use compact dictionary codes.
 3. **Vectorised processing.** A query can apply the salary test to a whole
    block without reconstructing employee records. The default scan uses
    JavaScript. On longer vectors, [optional WebAssembly SIMD](docs/simd.md)
@@ -61,11 +61,12 @@ salaries as packed integers? The implementation rests on three ideas.
 Add Maya and Nora to the directory and we have **three employees, nine
 facts and three EV tables**. Follow Bob, employee 102, in green.
 
-![One directory row per employee becomes three logical facts per employee. Each attribute selects a pair of arrays for IDs and values. Bob's ID 102 pairs with "Bob", department code 0 and salary 95000.](docs/columnar-eav.svg)
+![One row per employee becomes three facts per employee. Each attribute selects a pair of columns. Bob's ID 102 pairs with "Bob", department code 0 and salary 95000.](docs/columnar-eav.svg)
 
-Bob's ID, `102`, is second in the salary table's ID vector. His salary,
-`95000`, is second in its value vector. In the department table, his
-value is `0`, the code for `:engineering` in this block.
+The IDs start at `101` and have no gaps. Bob's ID, `102`, gives us
+position `102 − 101 = 1`, the second element of each value vector.
+His salary is `95000` and his department code is `0`, meaning
+`:engineering` in this block.
 
 The same vectors also answer a question about the whole directory.
 Applying `>= 100000` to `[120000 95000 105000]` selects the first and
@@ -76,6 +77,9 @@ look up just one name, Maya.
 
 ### What this makes possible
 
+* **Shared field sets.** All three employees have the same attributes.
+  Their entries in the entity directory share one immutable set of field
+  names. A pull uses it to find the relevant tables.
 * **Selective indexing.** The same EV table supports lookups by ID and
   scans by value. This avoids maintaining [multiple covering indexes](docs/storage.md#reading)
   over the same facts in different orders (EAV, AEV, AVE, VAE).

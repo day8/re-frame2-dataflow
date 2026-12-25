@@ -11,7 +11,7 @@ query active across many edits. Those two workloads pay for different things.
 | How does the shape of my data affect a scan? | [String searches](#string-searches), [counts](#counting-by-value) and [integer scans](#integer-scans) |
 | Should I maintain a query? | [One edit and a read](#when-to-materialise) and [bulk edits](#editing-a-batch) |
 | Should I declare a reverse index? | [Index costs at four sizes](reverse-indexes.md) and [live subscriptions](#sharing-live-indexes) |
-| What does the client retain or download? | [Undo history](#memory-for-undo) and [bundle size](#browser-bundle-size) |
+| What does the client retain or download? | [Directory and columns](#directory-and-columns), [undo history](#memory-for-undo) and [bundle size](#browser-bundle-size) |
 | How can I check the answers? | [Automated checks](#check-the-answers) and [longer histories](#repeat-a-longer-branching-history) |
 
 ## Run the benchmarks
@@ -23,6 +23,7 @@ Start at the repository root with Node and a JDK as described in
 npm ci
 npx playwright install chromium
 npm run bench:browser
+npm run bench:storage
 npm run bench
 node out/bench.js 16384
 ```
@@ -38,9 +39,11 @@ reverse index](reverse-indexes.md). This uses a separate page for each setting.
 The [subscription](#sharing-live-indexes) and [size](#browser-bundle-size)
 commands also need the re-frame2 sources.
 
-**Measurement conditions.** These are local results from optimised
-[e40ae37](https://github.com/day8/re-frame2-dataflow/tree/e40ae37) on
-25 December 2026, Windows, Intel Core Ultra 9 275HX, Chromium
+**Measurement conditions.** The Chromium and bundle results use optimised
+[3a47b4e](https://github.com/day8/re-frame2-dataflow/tree/3a47b4e).
+The Node and subscription timings use
+[e40ae37](https://github.com/day8/re-frame2-dataflow/tree/e40ae37).
+All runs used Windows on 25 December 2026, Intel Core Ultra 9 275HX, Chromium
 147.0.7727.15 and Node 26.13.0. Timings are in milliseconds. Each
 benchmark uses synthetic data and checks its answers outside the timer.
 The timings exclude rendering. Run a representative workload on your
@@ -55,8 +58,8 @@ database and one transaction containing the same 12,288 facts.
 
 | Input to `d/db-with` | Median |
 | --- | ---: |
-| 12,288 `:db/add` operations | 12.4 ms |
-| 4,096 entity maps | 13.7 ms |
+| 12,288 `:db/add` operations | 13.6 ms |
+| 4,096 entity maps | 16.5 ms |
 
 This includes validation, staging, packing the columns and publishing the
 snapshot. Input parsing, constructing the transaction and declaring the
@@ -64,8 +67,9 @@ schema happen outside the timer. No index, view or live reader needs
 maintenance here. Appending to populated tables is a different workload.
 See [how to load a batch](values.md#load-an-initial-batch).
 
-**Chromium sampling.** Each operation has four warmups and 15 timed
-samples on one page. Tables report the median per operation. For short
+**Chromium sampling.** The browser benchmark uses four warmups and 15 timed
+samples per operation per page. The reported timings are medians of
+five page medians from the current build in a paired run. For short
 queries the benchmark divides the sample time by the number of calls,
 16 for string searches and four for a single-team count. Treat small
 differences near the timer resolution with caution.
@@ -78,11 +82,11 @@ has a declared reverse index.
 
 | Fresh query | IDs returned | Chromium median |
 | --- | ---: | ---: |
-| Exact team label | 1,024 | 0.57 ms |
-| Team prefix `"team/0"` | 1,024 | 0.63 ms |
-| Absent substring in team labels | 0 | 0.08 ms |
+| Exact team label | 1,024 | 0.65 ms |
+| Team prefix `"team/0"` | 1,024 | 0.64 ms |
+| Absent substring in team labels | 0 | 0.09 ms |
 | Exact profile path | 1 | 0.10 ms |
-| Profile prefix `"profile/7000"` | 1 | 0.71 ms |
+| Profile prefix `"profile/7000"` | 1 | 0.84 ms |
 | Absent profile path | 0 | 0.08 ms |
 
 A team prefix tests just 16 strings per block. If no spelling matches,
@@ -94,8 +98,8 @@ Read [how the two string layouts work](storage.md#two-kinds-of-string-column).
 
 | Operation on 16,384 people | Chromium median |
 | --- | ---: |
-| Count the members of one team | 0.15 ms |
-| Count people in each of 16 teams | 0.5 ms |
+| Count the members of one team | 0.2 ms |
+| Count people in each of 16 teams | 0.4 ms |
 | Build a materialised view of the 16 counts | 0.3 ms |
 
 Each of 32 blocks contains all 16 labels. The grouped view counts 16,384
@@ -112,15 +116,15 @@ benchmarks have different distributions and sampling methods.
 ## Editing a batch
 
 A maintained query selects IDs from one team with salaries of at least
-100,000. Building that view takes **9.9 ms** in Chromium. Each timing
+100,000. Building that view takes **10.6 ms** in Chromium. Each timing
 below covers all 128 edits, including publishing snapshots and keeping
 the view current. The edits touch all 32 blocks.
 
 | Attribute changed | One transaction | 128 separate transactions |
 | --- | ---: | ---: |
-| Team | 2.3 ms | 2.5 ms |
+| Team | 2.4 ms | 2.9 ms |
 | Salary | 1.3 ms | 2.8 ms |
-| Profile path | 1.7 ms | 1.8 ms |
+| Profile path | 1.8 ms | 2.3 ms |
 
 Team and salary edits can affect the answer. Profile paths are independent
 of this view. The benchmark checks every edited value, the unchanged
@@ -128,6 +132,40 @@ parent snapshot and agreement with a fresh query. Both transaction
 patterns produce the same final facts here. Choose a single batch when
 the changes belong together. Use separate transactions when readers
 need each intermediate state.
+
+## Directory and columns
+
+How much memory does a database need when most entities have the same
+fields? The [storage benchmark](../bench/compact.cljs) loads 32,768
+entities with consecutive IDs. Each field holds an integer. Every row
+in this table is a separate database.
+
+| Fields per entity | Facts | Shared field sets | Typed buffers | Estimated retained memory | Load | 128 edits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Same two | 65,536 | 1 | 256 KiB | 3.71 MiB | 133 ms | 20.0 ms |
+| Same ten | 327,680 | 1 | 1,280 KiB | 4.78 MiB | 509 ms | 19.9 ms |
+| Varying subsets of ten | 164,006 | 1,023 | 961 KiB | 4.75 MiB | 317 ms | 17.7 ms |
+
+The first two databases each have 32,768 directory entries pointing to
+one immutable set of field names. In the third, every nonempty subset of
+the ten fields occurs. An entity's ID can be missing in a particular
+column even when IDs were assigned consecutively. Those columns need
+[explicit offsets](storage.md#how-the-block-stores-e).
+
+Run `npm run bench:storage`. The [runner](../scripts/bench-storage.mjs)
+uses three fresh Chromium pages per case and reports medians. After a
+2,048-entity warmup it requests garbage collection and measures the change
+in V8 heap and backing storage after loading, releasing the input and
+requesting collection again. This estimates the retained database,
+including the directory. Peak load memory and browser process overhead
+are outside the measurement.
+
+Each edit pair adds or retracts one field and then restores its original
+state, with one transaction per edit. The runner times 64 pairs across
+different entities per sample, with three warmups and nine samples per
+page. It checks every initial pull, counts distinct field sets by object
+identity and verifies the field sets, directory and edited facts after
+each round trip.
 
 ## Memory for undo
 
@@ -139,13 +177,13 @@ individual results.
 
 | Attribute | One snapshot, typed bytes | Two snapshots, typed bytes | 129 snapshots, typed bytes | String slots in 129 snapshots |
 | --- | ---: | ---: | ---: | ---: |
-| Team | 81,920 | 98,304 | 147,456 | 512 |
-| Profile path | 65,536 | 65,536 | 65,536 | 81,920 |
-| Salary | 131,072 | 196,608 | 393,216 | 0 |
+| Team | 16,384 | 32,768 | 81,920 | 512 |
+| Profile path | 0 | 0 | 0 | 81,920 |
+| Salary | 65,536 | 131,072 | 327,680 | 0 |
 
 The profile column illustrates why typed bytes alone can mislead.
-The ID buffer in each block stays shared, and distinct strings need no
-code buffer. Each rename still copies a block of string references.
+The consecutive IDs need no buffer, and distinct strings need no code
+buffer. Each rename still copies a block of string references.
 The full history retains 81,920 such slots across distinct arrays.
 The team blocks share their dictionaries because these moves preserve
 the set of team labels.
@@ -232,8 +270,8 @@ All teams still have 512 people, so the check verifies the actual IDs.
 ## Browser bundle size
 
 In this [small re-frame2 app](../integration/src/size), the database
-and a fresh query add **18,160 bytes gzipped** to a plain app using maps.
-The database with a live query adds **20,121 bytes gzipped**.
+and a fresh query add **18,800 bytes gzipped** to a plain app using maps.
+The database with a live query adds **20,824 bytes gzipped**.
 
 Each build creates a frame, takes input from the DOM, dispatches edits
 and displays the same qualifying employees. The table gives the total
@@ -244,13 +282,13 @@ depends on the features it already uses and the entry points you call.
 | Application | Raw | gzip 9 | Brotli 11 |
 | --- | ---: | ---: | ---: |
 | Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 482,100 | 137,990 | 114,111 |
-| App with database and live query | 487,742 | 139,951 | 115,866 |
+| App with database and fresh query | 483,402 | 138,630 | 114,735 |
+| App with database and live query | 489,041 | 140,654 | 116,195 |
 
 The standalone playground includes the runtime and demo UI.
-It ships 236,553 bytes of JavaScript, 57,254 bytes
-with gzip 9 and 48,139 bytes with Brotli 11. The offline HTML totals
-257,290 bytes before compression.
+It ships 238,171 bytes of JavaScript, 57,847 bytes
+with gzip 9 and 48,566 bytes with Brotli 11. The offline HTML totals
+258,908 bytes before compression.
 
 Follow the [integration setup](re-frame2.md#try-it), then run
 `npx playwright install chromium` and `npm run size`. The

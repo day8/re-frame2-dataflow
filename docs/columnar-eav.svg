@@ -3,7 +3,7 @@
   <title id="title">Three employee rows, nine EAV triples, three pairs of columns</title>
   <desc id="description">Green follows employee 102. Bob's row becomes three facts about
     his name, department and salary. The attribute in each triple selects a table.
-    The second entry in each ID array is 102. Its values are Bob, department code
+    The second ID is 101 plus position 1. Its values are Bob, department code
     zero for Engineering, and the integer 95000.</desc>
   <style>
     text { fill: #112044; text-anchor: middle; font: 21px "Segoe UI", Arial, sans-serif; }
@@ -25,7 +25,7 @@
       <rect class="frame" x="132" width="563" height="70"/>
       <text class="label" x="151" y="24">E</text>
       <text class="label" x="151" y="59">V</text>
-      <text class="type" x="207" y="24">Uint32</text>
+      <text class="type" x="214" y="24">101 + i</text>
       <g transform="translate(0 24)"><text x="340">101</text><text x="482">102</text><text x="624">103</text></g>
     </g>
   </defs>
@@ -89,5 +89,5 @@
     <text class="type" x="207" y="59">Int32</text>
     <g transform="translate(0 59)"><text x="340">120000</text><text x="482">95000</text><text x="624">105000</text></g>
   </g>
-  <text class="type" x="360" y="982">E holds entity IDs. V holds the matching values or codes.</text>
+  <text class="type" x="360" y="982">E is the first ID plus position i. V holds the value or code.</text>
 </svg>

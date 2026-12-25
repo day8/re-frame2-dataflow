@@ -96,9 +96,10 @@ materialised query keeps the counts by office.
 3. Close the dialog and scroll back to the string columns. **Undo**
    restores the original office codes. Select **Name**.
    Every name is distinct. Each string’s position already identifies the
-   corresponding row. Why did the typed size fall from 30 to 24 bytes?
-   Both layouts store six four-byte IDs. Only the office block needs six
-   one-byte codes. Both also store strings outside those typed buffers.
+   corresponding row. Why did the typed size fall from 6 to 0 bytes?
+   Both blocks infer consecutive IDs from position. Only the office block
+   needs six one-byte codes. Both still store strings and references
+   outside those typed buffers.
 
 The [column display](../demo/src/playground/columns.cljs) uses
 `d/string-block` to inspect a copy of the actual block. It highlights

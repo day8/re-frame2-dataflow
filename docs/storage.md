@@ -67,13 +67,14 @@ This layout is a form of **vertical partitioning**. Abadi and colleagues
 describe the same idea for RDF triples in [section 3.1 of their 2007 paper](https://www.cs.umd.edu/~abadi/abadirdf.pdf#page=4).
 
 The database orders each table by entity ID and divides it into blocks.
-Each block contains two parallel vectors. One holds entity IDs and the
-other holds their corresponding values. Each horizontal strip at the
-bottom of the diagram represents one vector.
+Each block represents two parallel vectors. Each horizontal strip at
+the bottom of the diagram shows one vector. A position in E identifies
+the entity that owns the value at the same position in V.
 
-Here, each populated table fits in one block. In all three tables the ID
-vector is a `Uint32Array` containing `[101 102 103]`. The value vector's
-representation depends on the attribute.
+Here, each populated table fits in one block. The IDs `[101 102 103]`
+are consecutive, so the block records the first ID, `101`, and omits the
+ID array. Bob's ID is `101 + 1`. His value is at position 1, counting
+from zero. The representation of V depends on the attribute.
 
 | Table key | What the value column holds | How to read Bob's entry |
 | --- | --- | --- |
@@ -125,7 +126,7 @@ Follow the matching positions from V to E, counting from zero.
 ```text
 Position                0       1       2
 Salary vector V    120000   95000  105000
-ID vector E           101     102     103
+E = 101 + position    101     102     103
 
 Positions where V >= 100000    [0 2]
 IDs at those positions         [101 103]
@@ -187,28 +188,32 @@ and Nora. Keep `staff` so you can inspect either snapshot.
 
 ## What does this choice cost?
 
-A salary scan can read one contiguous numeric column per block. The
-trade-off is repeated IDs and a separate lookup per requested attribute
-when reconstructing an entity. A directory records which attributes
-each entity has so `pull` can skip tables where it has no facts.
+A salary scan reads one contiguous numeric column per block. Reconstructing
+an entity needs one lookup per requested attribute. The directory maps
+each ID to the set of attributes it has, so `pull` can skip other tables.
+All three employees initially share one immutable set,
+`#{:name :dept :salary}`. Bob loses `:salary` and Maya gains `:mentors`
+in `revised`. Nora keeps the original set.
 
-Count the typed buffers in both snapshots separately.
+Count the typed buffers in both snapshots separately. In `revised`,
+the salary IDs `[101 103]` need offsets `[0 2]`, and the mentor IDs
+`[101 101]` need offsets `[0 0]`. Each of these offsets fits in one byte.
 
 | Buffer | Original directory | Revised directory |
 | --- | ---: | ---: |
-| Entity IDs, four bytes per fact | 36 bytes | 40 bytes |
+| Entity offsets, one byte each where needed | 0 bytes | 4 bytes |
 | Department codes, one byte each | 3 bytes | 3 bytes |
 | Salaries, four bytes each | 12 bytes | 8 bytes |
 | Mentor references, four bytes each | 0 bytes | 8 bytes |
-| **Total typed buffers** | **51 bytes** | **59 bytes** |
+| **Total typed buffers** | **15 bytes** | **23 bytes** |
 
 ```clojure
 (defn typed-bytes [db]
   (reduce + (map #(:bytes (d/table-info db %))
                  [:name :dept :salary :mentors])))
 
-(typed-bytes staff)   ;; => 51
-(typed-bytes revised) ;; => 59
+(typed-bytes staff)   ;; => 15
+(typed-bytes revised) ;; => 23
 ```
 
 There are nine facts in `staff` and ten in `revised`. The three distinct
@@ -235,7 +240,31 @@ No public read returns a mutable buffer.
 Keeping an old snapshot alive retains its blocks. Once all snapshots and
 pending reads drop a block, its buffers become eligible for garbage collection.
 
-Every E takes four bytes in a `Uint32Array`. The schema determines V.
+### How the block stores E
+
+Each block has its own first ID. To recover an ID, add its offset to
+that first ID. The largest offset is the last ID minus the first.
+
+| IDs in this block | Storage per E | How to read the offset |
+| --- | ---: | --- |
+| Consecutive, no repeats | 0 bytes | Use the position within the block. |
+| Otherwise, largest offset up to 255 | 1 byte | Read a `Uint8Array`. |
+| Largest offset from 256 to 65,535 | 2 bytes | Read a `Uint16Array`. |
+| Larger offset | 4 bytes | Read a `Uint32Array`. |
+
+IDs can be large and still be close together. A block starting at
+3,000,000,000 with its last ID 900 places away needs only two bytes per
+offset. A repeated ID or a missing attribute can break a consecutive run.
+The block writer checks the entire sequence before omitting an array.
+
+Removing a fact repacks the affected block. The new snapshot leaves
+no empty slot, but it can take **more** space if a gap introduces an
+offset array. Restoring the run lets the block omit the array again.
+Other blocks stay shared. Entity IDs never change to close a gap.
+
+### How the block stores V
+
+The schema determines V.
 
 | Attribute type | V representation | Typed bytes per V |
 | --- | --- | ---: |
@@ -311,8 +340,7 @@ The directory queries can use the same EV tables without keeping a
 complete copy of the facts in each order.
 
 * **What does Bob earn?** The attribute `:salary` selects the EV table.
-  Search its sorted ID vector for `102` and read `95000` at the matching
-  position in the value vector.
+  Subtract the starting ID from `102` and read `95000` at position 1.
 * **Who earns at least $100,000?** Scan the same value vector and collect
   the IDs at matching positions. The salaries can stay in entity order.
 * **Which facts describe Bob?** The entity directory lists his attributes.
@@ -325,10 +353,17 @@ attribute. A query can also [build and share a lookup for a join](re-frame2.md#d
 ### Lookup by entity ID
 
 A lookup finds the last block whose first ID is less than or equal to the
-requested ID. A binary search locates the start of its run inside E. A read
-for one entity visits at most one block. For `b` blocks, `n` rows in the
-selected block and `r` results, the search and traversal cost is
-`O(log b + log n + r)`, excluding the result set's hashing cost.
+requested ID. Subtract the first ID to get the requested offset.
+In a consecutive block that offset is the position, provided it falls
+within the block. Otherwise a binary search finds the start of the
+matching run in the offset array. For `b` blocks, `n` rows in the selected
+block and `r` results, the cost is `O(log b + 1)` for consecutive IDs and
+`O(log b + log n + r)` for stored offsets, excluding result hashing.
+
+Directory entries with equal field sets share one representative within
+a snapshot. The database counts the entities using each set. When the
+last one leaves, that snapshot drops the set. Older snapshots keep
+their original entries. Value replacements leave the directory alone.
 
 ### Lookup by value
 

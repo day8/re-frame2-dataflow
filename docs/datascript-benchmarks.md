@@ -161,13 +161,13 @@ How many of them earn at least $100,000? Both return just two counts.
 | Everyone in each of 1,024 unindexed teams | 3.20 ms | 28.3 ms |
 
 For the first query, Dataflow can read the size of each set of employee
-IDs [directly from the department index](../src/re_frame2/dataflow/storage.cljs#L259-L266).
+IDs [directly from the department index](../src/re_frame2/dataflow/storage.cljs#L286-L293).
 This is a particularly favourable case for Dataflow. The index cannot
 tell us which employees earned enough.
 
 For the second query, Dataflow scans salaries and keeps 9,829 qualifying
 IDs in order. It walks those IDs alongside the department column and
-[counts matching department codes](../src/re_frame2/dataflow/storage.cljs#L268-L296).
+[counts matching department codes](../src/re_frame2/dataflow/storage.cljs#L295-L323).
 It only needs to look up a department name when combining block totals.
 This works because each salary decides whether to include a person.
 If a query needs the individual salaries for another join or a `:with`
