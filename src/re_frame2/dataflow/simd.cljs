@@ -69,6 +69,30 @@
                 (recur end (+ used matches))))
             (.subarray offsets 0 used)))))))
 
+(defn- vector-bound? [k]
+  (and (enabled?) (js/Number.isInteger k) (<= -2147483648 k 2147483647)))
+
+(defn count-i32
+  "Count matching rows without writing offsets. Use the same bounds as select-i32."
+  [vs op k]
+  (let [[export-name pred] (get operators op)
+        n (alength vs)]
+    (if (vector-bound? k)
+      (let [{:keys [input exports]} @backend
+            f (aget exports (str "count_" export-name))
+            cap (alength input)]
+        (if (<= n cap)
+          (do (.set input vs) (f n k))
+          (loop [i 0 total 0]
+            (if (< i n)
+              (let [end (min n (+ i cap))]
+                (.set input (.subarray vs i end))
+                (recur end (+ total (f (- end i) k))))
+              total))))
+      (loop [i 0 total 0]
+        (if (== i n) total
+            (recur (inc i) (if (pred (aget vs i) k) (inc total) total)))))))
+
 (defn select-i32
   "Return a Uint32Array of ascending offsets in the supplied Int32Array.
    Compare against a number using one of = not= < <= > >=. Thresholds outside
@@ -78,6 +102,6 @@
     (when-not (and pred (number? k) (instance? js/Int32Array vs))
       (throw (ex-info "Expected an Int32Array, comparison symbol and number"
                       {:op op :constant k})))
-    (if (and (enabled?) (js/Number.isInteger k) (<= -2147483648 k 2147483647))
+    (if (vector-bound? k)
       (vectorized @backend vs export-name k)
       (scalar vs pred k))))

@@ -26,6 +26,7 @@
   [vs op pred k]
   (let [offsets (simd/select-i32 vs op k)]
     (and (instance? js/Uint32Array offsets)
+         (= (alength offsets) (simd/count-i32 vs op k))
          (loop [i 0 used 0]
            (cond
              (= i (alength vs)) (= used (alength offsets))

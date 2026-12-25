@@ -290,31 +290,74 @@
         (when (or (empty? rest-steps) (and (= e (:entity more)) (empty? (:tail more))))
           {:source source :scans (:scans more)})))))
 
+(defn- presence-count [db scans]
+  ;; Each entity belongs to exactly one live field set. Avoid enumerating
+  ;; sets if combinations themselves are numerous relative to the inputs.
+  (let [pool (:field-sets db) n (count pool)]
+    (when (and (<= n 32)
+               (every? (fn [[a op]] (and (nil? op)
+                                         (or (<= n 4) (<= n (get-in db [:tables a :rows]))))) scans))
+      (let [attrs (mapv first scans)]
+        (reduce-kv (fn [total fields [_ size]]
+                     (if (every? #(contains? fields %) attrs) (+ total size) total))
+                   0 pool)))))
+
+(defn- count-members [db scans]
+  (let [[a op k] (first scans)]
+    (or (when (and (= 1 (count scans)) (not (get-in db [:schema a :many?])))
+          (storage/count-matches (get-in db [:tables a]) op k))
+        (when-not op (presence-count db scans)))))
+
+(defn- count-result [terms n]
+  (if (pos? n) #{(mapv (constantly n) terms)} #{}))
+
+(defn- disjoint-count [db entity scans tail {:keys [terms basis]}]
+  ;; A single-valued reference puts each child in at most one reverse
+  ;; bucket. Counting a child plus any other witness is a different query.
+  (let [{:keys [source access negative?] [child parent] :terms} (first tail)]
+    (when (and (= access :reverse) (not negative?) (= parent entity)
+               (variable? child) (not= child parent)
+               (= [child] basis) (histogram/counts-only? terms child)
+               (= :ref (get-in db [:schema source :type]))
+               (not (get-in db [:schema source :many?])))
+      (let [index (get-in db [:tables source :index])
+            ids (matching-ids db scans)]
+        (count-result terms
+                      (loop [i 0 n 0]
+                        (if (== i (alength ids)) n
+                            (recur (inc i) (+ n (count (get index (aget ids i))))))))))))
+
 (defn- project-members [db scans terms count?]
   ;; A single reverse lookup already has unique IDs and their cardinality.
   ;; Only an intersection or an ordered consumer needs a sorted vector.
   (let [[a op k] (first scans)
         index (when (and (= 1 (count scans)) (= '= op)) (get-in db [:tables a :index]))
-        ids (if index (get index k #{}) (matching-ids db scans))
-        n (if index (count ids) (alength ids))]
+        hits (when index (get index k #{}))
+        total (when count? (if index (count hits) (count-members db scans)))
+        ids (when (nil? total) (or hits (matching-ids db scans)))]
     (cond
-      (zero? n) #{}
-      count? #{(mapv (constantly n) terms)}
+      count? (count-result terms (or total (alength ids)))
       index (persistent! (reduce (fn [out e] (conj! out [e])) (transient #{}) ids))
       :else (loop [i 0 out (transient #{})]
-              (if (== i n)
+              (if (== i (alength ids))
                 (persistent! out)
                 (recur (inc i) (conj! out [(aget ids i)])))))))
 
 (defn- scan-batch [db {:keys [seed steps projection]}]
   (let [{:keys [entity scans tail] :or {tail steps}} (membership-prefix db steps seed)
         terms (:terms projection)
-        group (when (seq tail) (grouped-scan db seed entity tail terms))]
+        group (when (seq tail) (grouped-scan db seed entity tail terms))
+        buckets (when (and scans (= 1 (count tail)) (:basis projection))
+                  (disjoint-count db entity scans tail projection))]
     (cond
+      buckets buckets
       group
-      (let [ids (matching-ids db (into (or scans []) (:scans group)))
-            table (get-in db [:tables (:source group)])]
-        (histogram/batch (storage/selected-counts table ids) terms))
+      (let [all (into (or scans []) (:scans group))
+            table (get-in db [:tables (:source group)])
+            counts (when (= 1 (count all))
+                     (let [[a op k] (first all)]
+                       (storage/grouped-matches (get-in db [:tables a]) op k table)))]
+        (histogram/batch (or counts (storage/selected-counts table (matching-ids db all))) terms))
 
       (and scans (empty? tail)
            (or (= [entity] terms) (histogram/counts-only? terms entity)))

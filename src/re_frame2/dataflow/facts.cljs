@@ -277,3 +277,32 @@
                           (storage/lookup-one t e)))
              m))))
      (when present {:db/id e}) (if all? present attrs))))
+
+(defn pull-many [db attrs ids]
+  (when-not (vector? attrs)
+    (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
+  (let [all? (= attrs '[*])
+        fields (when-not all? (distinct (remove #{:db/id} attrs)))
+        ids (to-array ids)
+        n (alength ids)
+        ordered? (loop [i 1]
+                   (or (>= i n) (and (<= (aget ids (dec i)) (aget ids i)) (recur (inc i)))))]
+    (doseq [a fields] (table db a))
+    (cond
+      (zero? n) []
+      ;; Wildcards profit from the directory. A short scattered request
+      ;; costs less as point lookups than a permutation and a block walk.
+      (or all? (and (not ordered?) (< n 128))) (mapv #(pull db attrs %) ids)
+      :else
+      (let [rows (js/Array. n)
+            dir (:directory db)
+            order (when-not ordered? (js/Uint32Array. n))]
+        (dotimes [i n]
+          (let [e (aget ids i)]
+            (check-id e)
+            (aset rows i (when (contains? dir e) {:db/id e}))
+            (when order (aset order i i))))
+        (when order (.sort order (fn [i j] (- (aget ids i) (aget ids j)))))
+        (doseq [a fields]
+          (storage/gather! (table db a) a (get-in db [:schema a :many?]) ids order rows))
+        (vec rows)))))
