@@ -16,6 +16,9 @@
          :output-dir "out/perf"
          :asset-path "./"
          :modules {:main {:init-fn perf/init}}}
+  :indexes {:target :browser
+            :output-dir "out/indexes"
+            :modules {:main {:init-fn indexes/init}}}
   :bench {:target :node-script
           :main bench/main
           :output-to "out/bench.js"}}}

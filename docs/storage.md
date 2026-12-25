@@ -336,8 +336,14 @@ With `:index? true`, a persistent map holds each distinct value's set of
 entity IDs. References and unique attributes enable this index automatically.
 With the index off, value lookup scans the blocks. Dictionary equality scans
 find the constant's code once per block and can skip blocks that lack it.
-An integer scan can use the optional WebAssembly selector. Both execution
-paths return rows in the same entity order.
+An integer scan can use the optional WebAssembly selector. A fresh `d/q`
+returns a set of tuples with no guaranteed iteration order.
+
+An equality index can supply a team count from the size of one ID set.
+Returning every member still requires constructing the result tuples.
+A salary range still scans the column because the reverse map has no
+salary ordering. See [when to add a reverse index](reverse-indexes.md)
+for the read times, memory and write costs.
 
 ## Updating
 

@@ -10,7 +10,7 @@ query active across many edits. Those two workloads pay for different things.
 | How quickly can I populate a database? | [Initial load](#loading-facts) |
 | How does the shape of my data affect a scan? | [String searches](#string-searches), [counts](#counting-by-value) and [integer scans](#integer-scans) |
 | Should I maintain a query? | [One edit and a read](#when-to-materialise) and [bulk edits](#editing-a-batch) |
-| Should I declare a reverse index? | [Live subscriptions](#sharing-live-indexes) |
+| Should I declare a reverse index? | [Index costs at four sizes](reverse-indexes.md) and [live subscriptions](#sharing-live-indexes) |
 | What does the client retain or download? | [Undo history](#memory-for-undo) and [bundle size](#browser-bundle-size) |
 | How can I check the answers? | [Automated checks](#check-the-answers) and [longer histories](#repeat-a-longer-branching-history) |
 
@@ -33,6 +33,8 @@ runs it with 4,096 people. The last command runs it with 16,384.
 For the [DataScript comparison](datascript-benchmarks.md), run
 `npm run bench:datascript`. It checks the complete answers from both
 ClojureScript libraries in Chromium and saves the individual samples.
+Run `npm run bench:indexes` to [compare the same queries with and without a
+reverse index](reverse-indexes.md). This uses a separate page for each setting.
 The [subscription](#sharing-live-indexes) and [size](#browser-bundle-size)
 commands also need the re-frame2 sources.
 
