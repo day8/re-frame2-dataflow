@@ -400,6 +400,13 @@ The engine copies the changed vector once for the whole batch. Equal
 numbers of additions and retractions alone would be insufficient. Removing
 one row each from two entities and adding two rows to the first changes E.
 
+An append beyond a full block shares that block and starts a new one.
+For a single append to a shorter block or removal of a single-row entity,
+the engine can copy packed values into a new array and adjust the ID
+offsets directly. A consecutive run needs only its first ID. A dictionary
+can be shared while every entry is still used and no new entry is needed.
+Distinct strings can stay in a direct array while they remain distinct.
+
 If the checks fail, the engine packs that block again.
 
 1. Route all differences against the **parent's** block boundaries. A child

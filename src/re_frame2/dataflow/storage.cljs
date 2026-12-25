@@ -691,6 +691,74 @@
           (when-let [patched (replace-value b i (nth (if (pos? w) p q) 1))]
             (assoc-in t [:blocks k] (seal patched))))))))
 
+(defn- resize-values
+  "Append at the end or remove row i. Keep codes only while their dictionary
+   stays exact. A change of representation goes through the ordinary packer."
+  [kind ^Block b i add? v]
+  (let [vs (.-vs b) dict (.-dictionary b)
+        n (+ (length b) (if add? 1 -1))]
+    (cond
+      ;; Distinct strings are already the value array.
+      (nil? vs)
+      (when (or (not add?) (neg? (code-for dict v)))
+        (let [out (.slice dict)]
+          (if add? (.push out v) (.splice out i 1))
+          [nil out]))
+
+      :else
+      (let [x (if add? (if dict (code-for dict v) v) (aget vs i))]
+        (when (or (nil? dict) (= kind :boolean)
+                  (if add?
+                    (not (neg? x))
+                    (and (or (not= kind :string) (> n (alength dict)))
+                         (or (< (.indexOf vs x) i) (>= (.indexOf vs x (inc i)) 0)))))
+          (let [out (new (.-constructor vs) n)]
+            (if add?
+              (do (.set out vs) (aset out i x))
+              (do (.set out (.subarray vs 0 i))
+                  (.set out (.subarray vs (inc i)) i)))
+            [out dict]))))))
+
+(defn- resized-block [kind ^Block b i add? e v]
+  (when-let [[vs dict] (resize-values kind b i add? v)]
+    (let [n (+ (length b) (if add? 1 -1))
+          base (if (zero? i) (entity-at b 1) (.-base b))
+          last-id (if add? e (entity-at b (if (= i n) (dec n) n)))
+          span (- last-id base)
+          es (when (or (.-es b) (not= span (dec n)))
+               (let [ids (code-buffer (inc span) n)]
+                 (loop [j 0 dense? true]
+                   (if (= j n)
+                     (when-not dense? ids)
+                     (let [id (cond (< j i) (entity-at b j)
+                                    add? e
+                                    :else (entity-at b (inc j)))
+                           offset (- id base)]
+                       (aset ids j offset)
+                       (recur (inc j) (and dense? (== j offset))))))))]
+      (Block. base es vs dict))))
+
+(defn- resize-one [t delta]
+  ;; A net change to one fact cannot move another entity between blocks.
+  ;; Keep runs intact. A new ID past a full block starts its own block.
+  (let [[pair w] (first delta)
+        [e v] pair
+        add? (pos? w)]
+    (when-let [[k token] (floor-entry (:blocks t) e)]
+      (let [b (block token) n (length b)
+            i (if add?
+                (when (> e (entity-at b (dec n))) n)
+                (when (> n 1) (single-row b e)))]
+        (when (some? i)
+          (if (and add? (>= n (:block-size t)))
+            (add-block t (array pair) 0 1)
+            (when-let [^Block next-block (resized-block (:type t) b i add? e v)]
+              (let [base (.-base next-block)]
+                (-> t
+                    (update :blocks #(assoc (if (== k base) % (dissoc % k)) base (seal next-block)))
+                    (update :rows + w)
+                    (update :bytes + (- (block-bytes next-block) (block-bytes b))))))))))))
+
 (defn- changes-by-block
   "Route against the original boundaries. A deletion may change a block's
    first ID, so routing against a partially updated tree would be ambiguous."
@@ -733,7 +801,10 @@
   [table delta]
   (if (empty? delta)
     table
-    (let [next-table (or (when (= 2 (count delta)) (replace-pair table delta))
+    (let [next-table (or (case (count delta)
+                           1 (resize-one table delta)
+                           2 (replace-pair table delta)
+                           nil)
                          (reduce-kv (fn [t k bucket] (rewrite t k bucket delta))
                                     table (changes-by-block (:blocks table) delta)))]
       (if-some [index (:index table)]

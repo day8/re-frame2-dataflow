@@ -18,28 +18,26 @@ Each cell is **milliseconds for the whole workload**.
 
 | Operation | Dataflow, 128 people | DataScript, 128 | Dataflow, 1,024 people | DataScript, 1,024 |
 | --- | ---: | ---: | ---: | ---: |
-| One transaction per fact | 23.1 | 6.0 | 454.3 | 40.0 |
-| One per person | 22.2 | 4.2 | 404.8 | 28.4 |
-| One per 64 people | 4.3 | 4.4 | 43.4 | 26.1 |
-| All additions together | 0.7 | 2.9 | 5.8 | 27.8 |
-| Retract one person at a time in order | 14.1 | 3.0 | 276.9 | 21.9 |
-| Retract the same people in scattered order | 11.9 | 2.6 | 262.8 | 21.4 |
-| All retractions together | 2.9 | 2.2 | 21.1 | 17.0 |
+| One transaction per fact | 10.7 | 6.6 | 79.3 | 54.0 |
+| One per person | 8.3 | 4.0 | 62.9 | 34.6 |
+| One per 64 people | 3.3 | 3.4 | 53.6 | 31.8 |
+| All additions together | 0.8 | 3.6 | 5.6 | 31.1 |
+| Retract one person at a time in order | 7.1 | 3.0 | 81.2 | 22.9 |
+| Retract the same people in scattered order | 6.2 | 2.8 | 72.8 | 27.3 |
+| All retractions together | 3.2 | 2.4 | 25.3 | 18.8 |
 
-**Batch when the application can publish a single snapshot.** For 1,024
-people, Dataflow takes about 0.40 ms per person with separate commits.
-Coalescing edits has a semantic cost if another consumer needs to observe
-each intermediate state.
+**Batch when the application can publish a single snapshot.** At 1,024
+people, Dataflow takes about 61 microseconds per person with separate
+commits. DataScript leads on separate transactions. Dataflow's
+[initial loader](../src/re_frame2/dataflow/facts.cljs) can build the whole
+database in 5.6 ms if nobody needs to observe the intermediate states.
 
-**Where to investigate.** Eight times the people take about 18 times as
-long with separate commits. Two Dataflow controls change only the target
-block size from 512 to 64. At 1,024 people, `add-person-block64` takes
-155.6 ms and `retract-scattered-block64` takes 67.7 ms. This points to
-the cost of [repacking changed blocks](../src/re_frame2/dataflow/storage.cljs)
-as a candidate. Measure how many existing values get copied per edit.
-Small blocks may cost more on scans. Check those before changing defaults.
-The [initial loader](../src/re_frame2/dataflow/facts.cljs) is a separate
-path, so the single bulk load alone cannot diagnose repeated edits.
+**How much does block size matter?** A single addition or removal can
+[copy the packed columns](storage.md) of one block. At 1,024 people,
+changing the target from 512 rows to 64 raises the time for one commit
+per person from 62.9 to 72.2 ms and lowers the time for scattered
+retractions from 72.8 to 47.4 ms. Measure scans as well as edits before
+choosing a size for a particular attribute.
 
 ## What does a wider answer cost?
 
@@ -158,6 +156,10 @@ CI gates correctness alone.
   [1f72a84](https://github.com/day8/re-frame2-dataflow/tree/1f72a84)
   on the same machine and date. Use the CSV for that run when checking
   the numbers. Absolute timings vary with browser and machine load.
+* The [write measurements](../bench/datascript/writes-adf50a8.csv) use
+  [adf50a8](https://github.com/day8/re-frame2-dataflow/tree/adf50a8) on
+  that machine and date. The baseline bundle used 99b5a6e. Each build
+  checked the complete database produced by each transaction pattern.
 * [Timing code](../bench/datascript/src/comparison/timing.cljs) alternates
   which library runs first. Each page uses five warmups and 21 measured
   samples, or two warmups and seven samples for employee loads, writes,

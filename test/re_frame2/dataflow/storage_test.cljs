@@ -102,6 +102,47 @@
     (is (= 8 (:bytes t)))
     (is (= [4294967294 4294967295] (vec (s/select-ids t '> 0))))))
 
+(deftest small-edits-match-fresh-packing
+  (doseq [[kind values] [[:int [0 -1 7 7 9 0]]
+                         [:long [0 1 -9007199254740991 3 4 5]]
+                         [:double [0 1.5 -9.25 3 4 5]]
+                         [:boolean [true false false true true true]]
+                         [:keyword [:a :b :a :b :c :b]]
+                         [:string ["Aa" "BB" "Aa" "BB" "hi" "new"]]
+                         [:string ["A" "B" "C" "D" "E" "F"]]
+                         [:any [[:a] false [:a] {:b 2} "hi" false]]
+                         [:ref [1 4294967295 1 4 5 6]]]
+          ids [[1 2 3 4 5 6] [1 256 257 65536 65537 4294967295]]]
+    (let [spec {:type kind :index? true :block-size 6}
+          rows (mapv vector ids values)
+          versions (vec (reductions #(s/apply-delta %1 {%2 1}) (s/empty-table spec) rows))
+          full (peek versions)
+          check (fn [t want]
+                  (let [rebuilt (add-all spec want)]
+                    (is (= (vec want) (vec (s/entries t))) (name kind))
+                    (is (= (s/table-info rebuilt) (s/table-info t)))
+                    (is (= (:index rebuilt) (:index t)))))]
+      (doseq [[e v :as pair] rows]
+        (let [child (s/apply-delta full {pair -1})]
+          (check child (remove #{pair} rows))
+          (is (= #{} (s/lookup child e)))
+          (is (= #{v} (s/lookup full e)))
+          (check (s/apply-delta child {pair 1}) rows)))
+      (doseq [i (range 7)] (check (versions i) (take i rows))))))
+
+(deftest an-append-can-share-the-full-block
+  (let [rows (mapv #(vector % (str %)) (range 1 513))
+        full (add-all {:type :string} rows)
+        child (s/apply-delta full {[513 "x"] 1})]
+    (is (= 1 (s/shared-blocks full child)))
+    (is (= (conj rows [513 "x"]) (vec (s/entries child))))
+    (is (= rows (vec (s/entries full)))))
+  (let [t (add-all {:type :int :many? true} [[1 1] [1 2] [3 1] [4 1]])
+        gap (s/apply-delta t {[4 1] -1})]
+    (is (= #{1 2} (s/lookup gap 1)))
+    (is (empty? (s/lookup gap 2)))
+    (is (= [1 3] (vec (s/ids gap))))))
+
 (deftest many-valued-boundaries
   (let [targets (range 10 50)
         rows (concat [[7 1]] (map #(vector 9 %) targets) [[4294967295 50]])
