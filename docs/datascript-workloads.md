@@ -18,25 +18,27 @@ Each cell is **milliseconds for the whole workload**.
 
 | Operation | Dataflow, 128 people | DataScript, 128 | Dataflow, 1,024 people | DataScript, 1,024 |
 | --- | ---: | ---: | ---: | ---: |
-| One transaction per fact | 10.7 | 6.6 | 79.3 | 54.0 |
-| One per person | 8.3 | 4.0 | 62.9 | 34.6 |
-| One per 64 people | 3.3 | 3.4 | 53.6 | 31.8 |
-| All additions together | 0.8 | 3.6 | 5.6 | 31.1 |
-| Retract one person at a time in order | 7.1 | 3.0 | 81.2 | 22.9 |
-| Retract the same people in scattered order | 6.2 | 2.8 | 72.8 | 27.3 |
-| All retractions together | 3.2 | 2.4 | 25.3 | 18.8 |
+| One transaction per fact | 14.8 | 7.4 | 79.4 | 49.7 |
+| One per person | 7.7 | 4.6 | 58.0 | 36.3 |
+| One per 64 people | 3.0 | 4.1 | 40.7 | 31.4 |
+| All additions together | 0.8 | 3.9 | 5.7 | 29.6 |
+| Retract one person at a time in order | 7.0 | 3.3 | 76.4 | 23.2 |
+| Retract the same people in scattered order | 5.6 | 3.0 | 81.3 | 27.1 |
+| All retractions together | 2.7 | 2.7 | 17.4 | 20.8 |
 
 **Batch when the application can publish a single snapshot.** At 1,024
-people, Dataflow takes about 61 microseconds per person with separate
+people, Dataflow takes about 57 microseconds per person with separate
 commits. DataScript leads on separate transactions. Dataflow's
 [initial loader](../src/re_frame2/dataflow/facts.cljs) can build the whole
-database in 5.6 ms if nobody needs to observe the intermediate states.
+database in 5.7 ms if nobody needs to observe the intermediate states.
+When several fields change together, the [entity directory](storage.md#how-the-directory-stores-fields)
+needs only the final set of fields for each person.
 
 **How much does block size matter?** A single addition or removal can
 [copy the packed columns](storage.md) of one block. At 1,024 people,
 changing the target from 512 rows to 64 raises the time for one commit
-per person from 62.9 to 72.2 ms and lowers the time for scattered
-retractions from 72.8 to 47.4 ms. Measure scans as well as edits before
+per person from 58.0 to 70.9 ms and lowers the time for scattered
+retractions from 81.3 to 50.8 ms. Measure scans as well as edits before
 choosing a size for a particular attribute.
 
 ## What does a wider answer cost?
@@ -156,9 +158,9 @@ CI gates correctness alone.
   [1f72a84](https://github.com/day8/re-frame2-dataflow/tree/1f72a84)
   on the same machine and date. Use the CSV for that run when checking
   the numbers. Absolute timings vary with browser and machine load.
-* The [write measurements](../bench/datascript/writes-adf50a8.csv) use
-  [adf50a8](https://github.com/day8/re-frame2-dataflow/tree/adf50a8) on
-  that machine and date. The baseline bundle used 99b5a6e. Each build
+* The [write measurements](../bench/datascript/writes-d17a1c8.csv) use
+  [d17a1c8](https://github.com/day8/re-frame2-dataflow/tree/d17a1c8) on
+  that machine and date. The baseline bundle used adf50a8. Each build
   checked the complete database produced by each transaction pattern.
 * [Timing code](../bench/datascript/src/comparison/timing.cljs) alternates
   which library runs first. Each page uses five warmups and 21 measured

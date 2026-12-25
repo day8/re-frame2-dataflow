@@ -179,37 +179,55 @@ need each intermediate state.
 
 ## Directory and columns
 
-How much memory does a database need when most entities have the same
-fields? The [storage benchmark](../bench/compact.cljs) loads 32,768
-entities with consecutive IDs. Each field holds an integer. Every row
-in this table is a separate database.
+How much does it cost to remember which fields each person has? For
+32,768 entities with four combinations of fields, Chromium retained
+about **0.64 MiB for the database**, including the integer columns.
+The [directory](storage.md#how-the-directory-stores-fields) uses one
+byte per ID for the codes in a filled page with four field sets. Pages,
+codebooks, the columns themselves and the rest of the database add to that.
 
-| Fields per entity | Facts | Shared field sets | Typed buffers | Estimated retained memory | Load | 128 edits |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Same two | 65,536 | 1 | 256 KiB | 3.71 MiB | 133 ms | 20.0 ms |
-| Same ten | 327,680 | 1 | 1,280 KiB | 4.78 MiB | 509 ms | 19.9 ms |
-| Varying subsets of ten | 164,006 | 1,023 | 961 KiB | 4.75 MiB | 317 ms | 17.7 ms |
+| Fields per entity | Facts | Field sets | EV buffers | Retained | Load | 64 edits | Extra for history |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Same two | 65,536 | 1 | 256 KiB | 0.39 MiB | 104.3 ms | 4.6 ms | 490 KiB |
+| Four combinations of one to four | 81,920 | 4 | 416 KiB | 0.64 MiB | 117.3 ms | 4.6 ms | 482 KiB |
+| Same ten | 327,680 | 1 | 1,280 KiB | 1.50 MiB | 423.6 ms | 4.0 ms | 499 KiB |
+| Varying subsets of ten | 164,006 | 1,023 | 961 KiB | 1.56 MiB | 241.0 ms | 9.0 ms | 570 KiB |
+| Same two, IDs 1,024 apart | 65,536 | 1 | 512 KiB | 3.98 MiB | 158.0 ms | 4.8 ms | 558 KiB |
 
-The first two databases each have 32,768 directory entries pointing to
-one immutable set of field names. In the third, every nonempty subset of
-the ten fields occurs. An entity's ID can be missing in a particular
-column even when IDs were assigned consecutively. Those columns need
-[explicit offsets](storage.md#how-the-block-stores-e).
+The first four cases use consecutive entity IDs. Some columns omit
+entities and need explicit offsets. The last case uses a sparse directory.
+Adding 4,096 widely spaced IDs to the first case retained about 440 KiB
+more. The cost of sparse extensions differs from the cost of loading a
+sparse database from scratch.
+
+The [storage fixture](../bench/compact.cljs) changes one field on each of
+64 entities in 64 separate transactions. It keeps the parent and all 64
+children for the history measurement. Every initial pull is checked. The
+fixture checks the edited entities in old and new versions and compares
+the final snapshot with one batch. It also measures that batch, changes
+to nearby IDs and a mix of additions and value replacements separately.
 
 Run `npm run bench:storage`. The [runner](../scripts/bench-storage.mjs)
-uses three fresh Chromium pages per case and reports medians. After a
-2,048-entity warmup it requests garbage collection and measures the change
-in V8 heap and backing storage after loading, releasing the input and
-requesting collection again. This estimates the retained database,
-including the directory. Peak load memory and browser process overhead
-are outside the measurement.
+uses three fresh pages per case. The [recorded page results](../bench/directory-d17a1c8.csv)
+use headless Chromium 147.0.7727.15 on Windows, 26 December 2026.
+Each edit timing is the median of 11 samples after three warmups, then
+the median across pages. Load time is the median of three loads. After
+a 2,048-entity warmup the runner requests garbage collection and measures
+the difference in V8 heap and backing storage after loading, releasing
+the input and requesting collection again. These are estimates of retained
+memory. Peak loading memory and browser process overhead are excluded.
 
-Each edit pair adds or retracts one field and then restores its original
-state, with one transaction per edit. The runner times 64 pairs across
-different entities per sample, with three warmups and nine samples per
-page. It checks every initial pull, counts distinct field sets by object
-identity and verifies the field sets, directory and edited facts after
-each round trip.
+For a paired comparison, compile the same benchmark fixture against both
+versions of the library. Save the first `out/compact/main.js` under a
+different name and pass it to the second run with
+`npm run bench:storage -- --baseline out/before.js`. The recorded baseline
+uses the library at `adf50a8` with the fixture at `d17a1c8`. Both builds
+use the same input. Build order alternates across passes. The map baseline
+retained 3.91 MiB for the four-combination case. It used less extra
+space for the 64 versions (457 KiB) and took 4.4 ms for the edits.
+Extending the two-field database with sparse IDs took 208 KiB in the map
+baseline. The initial saving on dense data comes with a cost for outliers.
+Measure the number of old snapshots your application actually keeps.
 
 ## Memory for undo
 
@@ -314,8 +332,8 @@ All teams still have 512 people, so the check verifies the actual IDs.
 ## Browser bundle size
 
 In this [small re-frame2 app](../integration/src/size), the database
-and a fresh query add **20,057 bytes gzipped** to a plain app using maps.
-The database with a live query adds **22,067 bytes gzipped**.
+and a fresh query add **22,989 bytes gzipped** to a plain app using maps.
+The database with a live query adds **24,965 bytes gzipped**.
 
 Each build creates a frame, takes input from the DOM, dispatches edits
 and displays the same qualifying employees. The table gives the total
@@ -326,13 +344,14 @@ depends on the features it already uses and the entry points you call.
 | Application | Raw | gzip 9 | Brotli 11 |
 | --- | ---: | ---: | ---: |
 | Plain re-frame2 app with maps | 424,004 | 119,830 | 99,457 |
-| App with database and fresh query | 487,517 | 139,887 | 115,893 |
-| App with database and live query | 493,153 | 141,897 | 117,394 |
+| App with database and fresh query | 496,442 | 142,819 | 118,373 |
+| App with database and live query | 502,078 | 144,795 | 119,858 |
 
 The standalone playground includes the runtime and demo UI.
-It ships 242,227 bytes of JavaScript, 59,072 bytes
-with gzip 9 and 49,568 bytes with Brotli 11. The offline HTML totals
-262,964 bytes before compression.
+It ships 250,821 bytes of JavaScript, 61,815 bytes
+with gzip 9 and 51,999 bytes with Brotli 11. The offline HTML totals
+271,558 bytes before compression. The measurements use Node 26.13.0,
+Dataflow `d17a1c8` and the pinned re-frame2 revision in the integration setup.
 
 Follow the [integration setup](re-frame2.md#try-it), then run
 `npx playwright install chromium` and `npm run size`. The

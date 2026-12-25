@@ -1,7 +1,8 @@
 (ns re-frame2.dataflow.facts
   "Resolve an ordered transaction against its parent, then publish net changes."
   (:require [clojure.set :as set]
-            [re-frame2.dataflow.storage :as storage]))
+            [re-frame2.dataflow.storage :as storage]
+            [re-frame2.dataflow.directory :as directory]))
 
 (defn- id? [x]
   (and (js/Number.isInteger x) (<= 1 x 4294967295)))
@@ -127,13 +128,7 @@
         rows (array)]
     (.forEach cells
               (fn [v e]
-                (let [dir @directory
-                      ;; A transient map can return either nil or undefined
-                      ;; on a miss. Give the identity cache a single key.
-                      old (get dir e empty-fields)
-                      fields (or (.get extended old)
-                                 (let [s (conj old a)] (.set extended old s) s))]
-                  (vreset! directory (assoc! dir e fields)))
+                (directory/extend-page! directory e empty-fields extended a)
                 (if (:many? spec)
                   (doseq [x v] (.push rows [e x]))
                   (.push rows [e v]))))
@@ -172,9 +167,9 @@
                        {} tx)]
     (if (empty? staged)
       db
-      (let [directory (volatile! (transient {}))
+      (let [directory (js/Map.)
             loaded (reduce-kv (partial load-column directory) db staged)
-            by-id (persistent! @directory)]
+            by-id (directory/finish directory)]
         (assoc loaded :directory by-id :field-sets (field-sets by-id))))))
 
 (defn load-initial
@@ -208,54 +203,68 @@
         d fields))
      {} cells)))
 
-(defn- change-fields [db e old fields]
-  ;; One immutable representative per live set, local to the snapshot.
-  ;; Value replacements and changes to an existing many-valued field skip this.
-  (let [pool (:field-sets db)
-        pool (if old
-               (let [n (second (get pool old))]
-                 (if (== n 1) (dissoc pool old) (assoc pool old [old (dec n)])))
-               pool)
-        directory (:directory db)]
-    (if (empty? fields)
-      (assoc db :directory (dissoc directory e) :field-sets pool)
-      (let [[shared n] (or (get pool fields) [fields 0])]
-        (assoc db :directory (assoc directory e shared)
-               :field-sets (assoc pool shared [shared (inc n)]))))))
-
-(defn- remove-one [db e a]
-  (let [old (get (:directory db) e)]
-    (change-fields db e old (disj old a))))
+(defn- install-fields [db edits]
+  ;; Only publish the final field set of each entity. Removing five fields
+  ;; from one entity must not rewrite its directory page five times.
+  (if (zero? (.-size edits))
+    db
+    (let [pool (volatile! (:field-sets db)) dir (:directory db)]
+      (.forEach edits
+                (fn [fields e]
+                  (when-let [old (get dir e)]
+                    (let [n (second (get @pool old))]
+                      (if (== n 1) (vswap! pool dissoc old)
+                          (vswap! pool assoc old [old (dec n)]))))
+                  (if (empty? fields)
+                    (.set edits e nil)
+                    (let [[shared n] (or (get @pool fields) [fields 0])]
+                      (.set edits e shared)
+                      (vswap! pool assoc shared [shared (inc n)])))))
+      (assoc db :directory (directory/patch dir edits) :field-sets @pool))))
 
 (defn remove-field [db a ids]
-  (reduce #(remove-one %1 %2 a) db ids))
+  (let [edits (js/Map.)]
+    (doseq [e ids] (.set edits e (disj (get (:directory db) e) a)))
+    (install-fields db edits)))
 
-(defn publish
-  "Install one net attribute change. Check constraints against the complete new table."
-  [db a changes]
+(defn- stage-column [edits db a changes]
   (if (empty? changes)
     db
     (let [spec (get-in db [:schema a])
-          _ (when (contains? (:derived db) a)
+          derived? (contains? (:derived db) a)
+          _ (when derived?
               (doseq [[[e v] w] changes :when (pos? w)]
                 (check-id e)
                 (check-value spec a v)))
           t (storage/apply-delta (table db a) changes)
-          derived-one? (and (not (:many? spec)) (contains? (:derived db) a))
+          many? (:many? spec)
+          dir (:directory db)
           touched (reduce-kv
                    (fn [m [e v] w]
                      (when (and (:unique? spec) (pos? w)) (check-unique spec a t v))
                      (assoc m e (or (pos? w) (get m e false))))
                    {} changes)]
       (reduce-kv
-       (fn [d e added?]
-         (when (and derived-one? added? (> (count (storage/lookup t e)) 1))
+       (fn [_ e added?]
+         (when (and derived? (not many?) added? (> (count (storage/lookup t e)) 1))
            (throw (ex-info "Derived attribute produced multiple values" {:attribute a :id e})))
-         (if added?
-           (let [old (get (:directory d) e)]
-             (if (contains? old a) d (change-fields d e old (conj (or old #{}) a))))
-           (if (seq (storage/lookup t e)) d (remove-one d e a))))
-       (assoc-in db [:tables a] t) touched))))
+         (let [fields (or (.get edits e) (get dir e) #{})]
+           (if added?
+             (when-not (contains? fields a) (.set edits e (conj fields a)))
+             (when (or (not many?) (empty? (storage/lookup t e)))
+               (.set edits e (disj fields a))))))
+       nil touched)
+      (assoc-in db [:tables a] t))))
+
+(defn publish
+  "Commit all base columns together. Publish derived columns individually
+   in dependency order so downstream readers see a complete snapshot."
+  ([db delta]
+   (let [edits (js/Map.)]
+     (install-fields (reduce-kv (partial stage-column edits) db delta) edits)))
+  ([db a changes]
+   (let [edits (js/Map.)]
+     (install-fields (stage-column edits db a changes) edits))))
 
 (defn pull [db attrs e]
   (check-id e)

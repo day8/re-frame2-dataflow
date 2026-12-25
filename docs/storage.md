@@ -360,10 +360,42 @@ matching run in the offset array. For `b` blocks, `n` rows in the selected
 block and `r` results, the cost is `O(log b + 1)` for consecutive IDs and
 `O(log b + log n + r)` for stored offsets, excluding result hashing.
 
-Directory entries with equal field sets share one representative within
-a snapshot. The database counts the entities using each set. When the
-last one leaves, that snapshot drops the set. Older snapshots keep
-their original entries. Value replacements leave the directory alone.
+### How the directory stores fields
+
+An entity's directory entry tells a wildcard pull which attributes to
+read. Equal sets of fields share one immutable set. For example, say
+five employees have a name and a team. Two of them also have a badge.
+
+```text
+Entity ID      1   2   3   4   5   6   …
+Field-set code 1   1   2   1   2   0   …
+
+0  absent
+1  #{:name :team}          3 employees
+2  #{:name :team :badge}   2 employees
+```
+
+The codes illustrate a slice of a packed page. Each page spans 512 IDs,
+regardless of where the EV columns split into blocks. Code numbers are
+local to a page. Up to 255 combinations fit in a byte per ID. A full page
+with a single field set omits the codes altogether. More diverse pages
+can hold direct references, and pages with fewer than 32 entities use
+small maps. The example above on its own would fit in a small map.
+
+The [initial loader](../src/re_frame2/dataflow/facts.cljs) uses pages for
+a bulk `db-with` into an empty, unobserved database with no active plans
+when the input is a vector of additions and at least half the occupied
+pages have 32 or more entries. Sparse loads and databases started with
+individual transactions can keep the ordinary persistent map. Both forms
+provide the same lookups. The [memory measurements](measurements.md#directory-and-columns)
+include sparse data and retaining old versions.
+
+The database counts the entities using each set. Some existence queries
+can add those counts directly. A change of fields copies only affected
+pages, grouping edits across base attributes. Losing the last member
+of a field set drops it from that snapshot. Older snapshots keep their
+original entries. Changing a value without changing the fields leaves
+the directory alone.
 
 ### Lookup by value
 

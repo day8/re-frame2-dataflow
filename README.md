@@ -18,8 +18,8 @@ incrementally maintained Datalog views.
   employees across 16 teams, our [Chromium benchmark](docs/measurements.md#counting-by-value)
   returns all 16 headcounts in a median of **0.4 ms**.
 * **Small codebase and bundle.** The [implementation](docs/design.md#follow-one-edit)
-  is about 2,300 lines. In our [sample app](docs/measurements.md#browser-bundle-size),
-  the database and a one-off query add **19.6 KiB** of gzipped JavaScript.
+  is about 3,000 lines. In our [sample app](docs/measurements.md#browser-bundle-size),
+  the database and a one-off query add **22.5 KiB** of gzipped JavaScript.
 * **Incremental updates.** The library uses ideas from [differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
   to keep materialised views up to date as facts are added or retracted.
 * **Standalone or with re-frame2.** [Query a snapshot directly](#2-ask-once)
@@ -79,7 +79,9 @@ look up just one name, Maya.
 
 * **Shared field sets.** All three employees have the same attributes.
   Their entries in the entity directory share one immutable set of field
-  names. A pull uses it to find the relevant tables.
+  names. A pull uses it to find the relevant tables. For larger datasets
+  the [directory can encode those sets](docs/storage.md#how-the-directory-stores-fields)
+  in a byte per ID or omit the codes on a full, uniform page.
 * **Selective indexing.** The same EV table supports lookups by ID and
   scans by value. This avoids maintaining [multiple covering indexes](docs/storage.md#reading)
   over the same facts in different orders (EAV, AEV, AVE, VAE).
