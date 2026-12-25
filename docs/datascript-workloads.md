@@ -1,13 +1,12 @@
 # Finding performance bottlenecks
 
-Which change would help a directory with 20,000 people? Moving a filter
-ahead of two lookups cut one query from **20.0 to 10.6 ms**, returning the
-same 1,249 rows. For a live directory, keeping the result up to date
-changed the cost of one edit and read from **26.4 to 0.031 ms**, after a
-46.8 ms setup. For an importer, the biggest difference came from how many
-facts it sent in each transaction.
+Which change would help a directory with 20,000 people? Two clause orders
+returned the same 1,249 rows in **2.2 and 2.1 ms**. For a live directory,
+one edit followed by a fresh query took 2.1 ms. Maintaining the answer
+took **0.036 ms** per edit and read after a 44.8 ms setup. For an importer,
+the biggest difference came from how many facts it sent in each transaction.
 
-These are local measurements from [one Chromium run](#measurement-details).
+These are [local Chromium measurements](#measurement-details).
 Use the controls below to decide what to measure in your application.
 
 ## How much does each transaction cost?
@@ -50,19 +49,19 @@ fresh query**. The last column is the number of tuples at 20,000 people.
 
 | Query | Dataflow, 2,000 | DataScript, 2,000 | Dataflow, 20,000 | DataScript, 20,000 | Tuples |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| q1, IDs named Ivan | 0.3 | 0.5 | 1.2 | 3.3 | 2,500 |
-| q2, include age | 1.5 | 1.1 | 8.6 | 8.2 | 2,500 |
-| q3, also require male | 2.1 | 1.6 | 13.9 | 11.4 | 1,249 |
-| q4, include last name | 2.9 | 2.1 | 20.0 | 15.5 | 1,249 |
-| q4-early, same answer with both filters first | 1.3 | 1.7 | 10.6 | 15.0 | 1,249 |
-| q5-miss, name absent | 0.2 | 0.275 | 0.15 | 1.33 | 0 |
-| q5-hit, matching name and age, include aliases | 0.3 | 0.7 | 1.2 | 23.8 | 102 |
-| Count salaries above 50,000 | 0.1 | 2.8 | 0.21 | 23.1 | 1 |
-| Return qualifying IDs | 0.7 | 2.3 | 4.3 | 18.2 | 9,994 |
-| qpred1, return IDs and salaries | 1.8 | 2.2 | 14.6 | 17.9 | 9,994 |
-| qpred2, supply the threshold via `:in` | 1.9 | 2.3 | 16.1 | 18.3 | 9,994 |
+| q1, IDs named Ivan | 0.4 | 0.7 | 1.5 | 4.7 | 2,500 |
+| q2, include age | 0.5 | 1.2 | 2.4 | 10.7 | 2,500 |
+| q3, also require male | 0.5 | 1.7 | 1.7 | 14.5 | 1,249 |
+| q4, include last name | 0.5 | 2.3 | 2.2 | 20.9 | 1,249 |
+| q4-early, same answer with both filters first | 0.5 | 2.1 | 2.1 | 17.6 | 1,249 |
+| q5-miss, name absent | 0.2 | 0.3 | 0.2 | 2.05 | 0 |
+| q5-hit, matching name and age, include aliases | 0.4 | 1.1 | 1.4 | 24.2 | 102 |
+| Count salaries above 50,000 | 0.11 | 3.3 | 0.23 | 23.8 | 1 |
+| Return qualifying IDs | 0.7 | 2.2 | 4.0 | 16.3 | 9,994 |
+| qpred1, return IDs and salaries | 1.1 | 2.6 | 7.6 | 16.9 | 9,994 |
+| qpred2, supply the threshold via `:in` | 1.0 | 2.2 | 9.2 | 20.1 | 9,994 |
 
-Here is the faster order for this dataset. The suite checks the full
+Here is the order with the filters first. The suite checks the full
 answer against [the original order](../bench/datascript/src/comparison/fixtures.cljs).
 
 ```clojure
@@ -71,17 +70,16 @@ answer against [the original order](../bench/datascript/src/comparison/fixtures.
         [?e :last-name ?last] [?e :age ?age]]
 ```
 
-The [query evaluator](../src/re_frame2/dataflow/query.cljs) can intersect
-the matching IDs before looking up any ages or surnames. In the original
-order it looks up both attributes before checking sex. The salary controls
-also show a cost when the query retains a value alongside its ID. A useful
-experiment would gather projected values in batches for the surviving
-IDs. Check missing attributes and multiple witnesses as well as speed.
+For both orders the [query evaluator](../src/re_frame2/dataflow/query.cljs)
+checks the name and sex before reading ages and surnames. It can do this
+because the fields are independent and each person has at most one of
+each. The [projection rules](design.md#returning-several-fields) explain
+why a query returning multiple aliases takes a different path.
 
 To see the separate cost of fetching records, `pull-many` returns IDs,
 names, ages and salaries in caller order. With 20,000 people, reading
 1,024 consecutive IDs took 0.6 ms in Dataflow and 2.8 ms in DataScript.
-For 1,024 scattered IDs the times were 1.1 and 4.3 ms.
+For 1,024 scattered IDs the times were 1.1 and 4.5 ms.
 
 ## When does maintaining the answer help?
 
@@ -90,12 +88,12 @@ One edit removes a person from q4. Each sample starts at the same
 
 | Work | Dataflow (ms) | DataScript (ms) |
 | --- | ---: | ---: |
-| Edit alone | 0.013 | 0.020 |
-| Edit and run q4 | 26.4 | 18.6 |
-| Build the Dataflow view once | 46.8 | — |
-| Edit with the view active | 0.025 | — |
-| Read the existing answer and count its tuples | 0.00021 | — |
-| Edit and read the updated result | 0.031 | — |
+| Edit alone | 0.015 | 0.021 |
+| Edit and run q4 | 2.1 | 19.8 |
+| Build the Dataflow view once | 44.8 | — |
+| Edit with the view active | 0.028 | — |
+| Read the existing answer and count its tuples | 0.00025 | — |
+| Edit and read the updated result | 0.036 | — |
 
 The Dataflow report records stage changes of `[0 0 0 1]`. Only the last
 clause changed and one tuple disappeared. A change to an earlier clause
@@ -155,6 +153,11 @@ CI gates correctness alone.
   Windows, Intel Core Ultra 9 275HX, headless Chromium 147.0.7727.15,
   DataScript 1.8.1, [Dataflow 7f4bdbc](https://github.com/day8/re-frame2-dataflow/tree/7f4bdbc),
   26 December 2026. Optional WebAssembly SIMD was off.
+* The tables for `people`, including the q4 edit, use a separate
+  [paired run](../bench/datascript/people-1f72a84.csv) on
+  [1f72a84](https://github.com/day8/re-frame2-dataflow/tree/1f72a84)
+  on the same machine and date. Use the CSV for that run when checking
+  the numbers. Absolute timings vary with browser and machine load.
 * [Timing code](../bench/datascript/src/comparison/timing.cljs) alternates
   which library runs first. Each page uses five warmups and 21 measured
   samples, or two warmups and seven samples for employee loads, writes,
