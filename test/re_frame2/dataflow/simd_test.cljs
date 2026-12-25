@@ -41,6 +41,17 @@
       (aset backing i (aget pattern (mod i 8))))
     (.subarray backing 3 (+ 3 n))))
 
+(deftest dictionary-mask
+  (exercise
+   (fn []
+     (doseq [n [0 1 3 4 17 512 8192 8193 16387]
+             :let [vs (sample n)
+                   codes (js/Uint8Array. n)
+                   _ (dotimes [i n] (aset codes i (if (zero? (mod i 3)) 255 0)))]
+             [op pred] comparisons k [-2147483648 -0.5 0 2147483647]]
+       (is (= (count (filter #(pred (aget vs %) k) (range 0 n 3)))
+              (simd/count-i32 vs op k codes 255)))))))
+
 (deftest thresholds-and-tails
   (exercise
    (fn []
@@ -80,6 +91,8 @@
       (finally (when initial (simd/enable!))))))
 
 (deftest invalid-arguments
+  (is (thrown? js/Error (simd/count-i32 (sample 4) '= 0 (js/Uint8Array. 3) 1)))
+  (is (thrown? js/Error (simd/count-i32 (sample 4) '= 0 nil 1)))
   (is (thrown? js/Error (simd/select-i32 (sample 0) 'contains 1)))
   (is (thrown? js/Error (simd/select-i32 (sample 1) '= nil)))
   (is (thrown? js/Error (simd/select-i32 (js/Float64Array. 1) '> 0))))

@@ -463,6 +463,25 @@
              (reduced nil))))
        init (:blocks left)))))
 
+(defn paired-count
+  "Apply a block-local dictionary code as an additional integer scan mask."
+  [numbers op k labels v]
+  (when (and op (= :int (:type numbers)) (number? k)
+             (not (and (= op '=) (:index numbers)))
+             (#{:string :keyword :any :boolean} (:type labels)) (nil? (:index labels)))
+    (let [pred (get cmp/predicates op)]
+      (aligned-fold
+       numbers labels 0
+       (fn [n ^Block a ^Block b]
+         (let [code (code-for (.-dictionary b) v)
+               vs (.-vs a) codes (.-vs b)]
+           (cond
+             (neg? code) n
+             codes (+ n (simd/count-i32 vs op k codes code))
+             ;; A distinct string block uses the row number as its code.
+             (pred (aget vs code) k) (inc n)
+             :else n)))))))
+
 (defn grouped-matches
   "Feed one integer predicate into local histogram bins. Codes are block-local."
   [filter-table op k groups]

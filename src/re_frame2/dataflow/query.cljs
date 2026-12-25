@@ -293,6 +293,7 @@
 (defn- presence-count [db scans]
   ;; Each entity belongs to exactly one live field set. Avoid enumerating
   ;; sets if combinations themselves are numerous relative to the inputs.
+  ;; The cap limits work on diverse schemas. It never determines an answer.
   (let [pool (:field-sets db) n (count pool)]
     (when (and (<= n 32)
                (every? (fn [[a op]] (and (nil? op)
@@ -303,10 +304,17 @@
                    0 pool)))))
 
 (defn- count-members [db scans]
-  (let [[a op k] (first scans)]
-    (or (when (and (= 1 (count scans)) (not (get-in db [:schema a :many?])))
-          (storage/count-matches (get-in db [:tables a]) op k))
-        (when-not op (presence-count db scans)))))
+  (let [[[a op k] [b op2 v]] scans
+        tables (:tables db)]
+    (cond
+      (and (= 1 (count scans)) (not (get-in db [:schema a :many?])))
+      (storage/count-matches (get tables a) op k)
+      (nil? op) (presence-count db scans)
+      (= 2 (count scans))
+      (cond
+        (and (= op '=) (not= :int (:type (get tables a))))
+        (storage/paired-count (get tables b) op2 v (get tables a) k)
+        (= op2 '=) (storage/paired-count (get tables a) op k (get tables b) v)))))
 
 (defn- count-result [terms n]
   (if (pos? n) #{(mapv (constantly n) terms)} #{}))

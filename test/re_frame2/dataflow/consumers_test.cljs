@@ -62,6 +62,7 @@
         (backend)
         (with-redefs [s/select-ids forbidden]
           (is (= #{[42]} (d/q q db 0)))
+          (is (= #{[14]} (d/q pairs db 0)))
           (is (= #{["0" 14] ["1" 14] ["2" 14]} (d/q counts db 0))))
         (is (= #{[2]} (d/q q many 1)))
         (doseq [snap [db gap (people 2) (d/db-with db [[:db/retract 20 :n]])]
@@ -69,6 +70,17 @@
                 k [-2147483649 0 0.5 8 2147483648]]
           (is (= (reference snap query k) (d/q query snap k)))))
       (finally (simd/disable!)))))
+
+(deftest alignment-and-codes
+  (let [ids [2 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18]
+        input (mapv (fn [i] {:db/id i :n i :group (mod i 3) :s (str i)}) ids)
+        db (d/db-with (d/empty-db {:n {:type :int} :group {:type :any} :s {:type :string}}) input)]
+    (doseq [x [db (d/db-with db [[:db/retract 16 :n] [:db/add 3 :n 3]])]
+            q ['[:find (count ?e) :where [?e :n ?n] [(> ?n 8)] [?e :group 1]]
+               '[:find (count ?e) :where [?e :n ?n] [(> ?n 8)] [?e :s "13"]]
+               '[:find (count ?e) :where [?e :n 11] [?e :s "11"]]
+               '[:find ?s (count ?e) :where [?e :s ?s] [?e :n ?n] [(> ?n 8)]]]]
+      (is (= (reference x q) (d/q q x))))))
 
 (deftest projecting-many
   (let [db (d/db-with (d/empty-db {:v {:type :int :block-size 2}
@@ -78,7 +90,7 @@
         child (d/db-with db [[:db/retract 1 :flag] [:db/add 2 :v 0]])]
     (doseq [snap [db child db]
             attrs [[:v :flag :s] [:db/id :v :v] [:flag] [] '[*]]
-            ids [[] [1 1 2 3 4 5 4294967295] [4294967295 1 3 2 5 1]
+            ids [[] [1 1 2 3 4 5 4294967295] [4294967295 1 3 2 5 1] [1 1 2 3 4 5]
                  (take 1024 (cycle [2 5 3 1 4294967295])) (range 1 42)]]
       (is (= (mapv #(d/pull snap attrs %) ids) (d/pull-many snap attrs ids))))
     (is (thrown? js/Error (d/pull-many db [:missing] [])))

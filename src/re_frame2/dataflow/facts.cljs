@@ -282,27 +282,37 @@
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
   (let [all? (= attrs '[*])
-        fields (when-not all? (distinct (remove #{:db/id} attrs)))
+        fields (when-not all? (into [] (comp (remove #{:db/id}) (distinct)) attrs))
         ids (to-array ids)
-        n (alength ids)
-        ordered? (loop [i 1]
-                   (or (>= i n) (and (<= (aget ids (dec i)) (aget ids i)) (recur (inc i)))))]
+        n (alength ids)]
     (doseq [a fields] (table db a))
     (cond
       (zero? n) []
-      ;; Wildcards profit from the directory. A short scattered request
-      ;; costs less as point lookups than a permutation and a block walk.
-      (or all? (and (not ordered?) (< n 128))) (mapv #(pull db attrs %) ids)
+      all? (mapv #(pull db attrs %) ids)
       :else
       (let [rows (js/Array. n)
             dir (:directory db)
-            order (when-not ordered? (js/Uint32Array. n))]
-        (dotimes [i n]
-          (let [e (aget ids i)]
-            (check-id e)
-            (aset rows i (when (contains? dir e) {:db/id e}))
-            (when order (aset order i i))))
-        (when order (.sort order (fn [i j] (- (aget ids i) (aget ids j)))))
+            ordered? (loop [i 0 prev 0 ordered? true]
+                       (if (== i n) ordered?
+                           (let [e (aget ids i)]
+                             (check-id e)
+                             (aset rows i (when (contains? dir e) {:db/id e}))
+                             (recur (inc i) e (and ordered? (<= prev e))))))
+            ;; Avoid sorting a small scattered request or walking thousands
+            ;; of intervening blocks for distant, already ordered IDs.
+            points? (and (< n 128)
+                         (or (not ordered?) (> (- (aget ids (dec n)) (aget ids 0)) (* 512 n))))
+            order (when-not (or ordered? points?)
+                    (let [order (js/Uint32Array. n)]
+                      (dotimes [i n] (aset order i i))
+                      (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))]
         (doseq [a fields]
-          (storage/gather! (table db a) a (get-in db [:schema a :many?]) ids order rows))
+          (let [t (table db a) many? (get-in db [:schema a :many?])]
+            (if points?
+              (dotimes [i n]
+                (let [e (aget ids i)]
+                  (when (contains? (get dir e) a)
+                    (aset rows i (assoc (aget rows i) a
+                                        (if many? (storage/lookup t e) (storage/lookup-one t e)))))))
+              (storage/gather! t a many? ids order rows))))
         (vec rows)))))
