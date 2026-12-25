@@ -282,7 +282,7 @@
   (when-not (vector? attrs)
     (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
   (let [all? (= attrs '[*])
-        fields (when-not all? (into [] (comp (remove #{:db/id}) (distinct)) attrs))
+        fields (when-not all? (disj (set attrs) :db/id))
         ids (to-array ids)
         n (alength ids)]
     (doseq [a fields] (table db a))
@@ -307,12 +307,13 @@
                       (dotimes [i n] (aset order i i))
                       (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))]
         (doseq [a fields]
-          (let [t (table db a) many? (get-in db [:schema a :many?])]
+          (let [t (get (:tables db) a) many? (get-in db [:schema a :many?])]
             (if points?
               (dotimes [i n]
-                (let [e (aget ids i)]
-                  (when (contains? (get dir e) a)
-                    (aset rows i (assoc (aget rows i) a
-                                        (if many? (storage/lookup t e) (storage/lookup-one t e)))))))
+                (when-let [row (aget rows i)]
+                  (let [e (aget ids i)
+                        v (if many? (storage/lookup t e) (storage/lookup-one t e))]
+                    (when (if many? (seq v) (some? v))
+                      (aset rows i (assoc row a v))))))
               (storage/gather! t a many? ids order rows))))
         (vec rows)))))

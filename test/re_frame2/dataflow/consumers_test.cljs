@@ -90,7 +90,7 @@
         child (d/db-with db [[:db/retract 1 :flag] [:db/add 2 :v 0]])]
     (doseq [snap [db child db]
             attrs [[:v :flag :s] [:db/id :v :v] [:flag] [] '[*]]
-            ids [[] [1 1 2 3 4 5 4294967295] [4294967295 1 3 2 5 1] [1 1 2 3 4 5]
+            ids [[] [1 1 2 3 4 5 4294967295] [4294967295 1 3 2 5 1] [1 1 2 3 4 5] [5 3 2 1]
                  (take 1024 (cycle [2 5 3 1 4294967295])) (range 1 42)]]
       (is (= (mapv #(d/pull snap attrs %) ids) (d/pull-many snap attrs ids))))
     (is (thrown? js/Error (d/pull-many db [:missing] [])))
