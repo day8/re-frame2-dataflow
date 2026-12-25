@@ -29,6 +29,7 @@
           address ((aget exports "address"))
           capacity ((aget exports "capacity"))]
       {:exports exports
+         :codes (js/Uint8Array. buffer ((aget exports "codes")) capacity)
        :input (js/Int32Array. buffer address capacity)
        :output (js/Uint32Array. buffer address capacity)})))
 
@@ -69,6 +70,49 @@
                 (recur end (+ used matches))))
             (.subarray offsets 0 used)))))))
 
+(defn- vector-bound? [k]
+  (and (enabled?) (js/Number.isInteger k) (<= -2147483648 k 2147483647)))
+
+(defn count-i32
+  "Count in place, optionally restricting rows to an aligned dictionary code."
+  ([vs op k] (count-i32 vs op k nil -1))
+  ([vs op k labels code]
+   (let [[export-name pred] (get operators op)
+         n (alength vs)]
+     ;; Never let a short label buffer reuse bytes left by an earlier scan.
+     (when-not (and pred (number? k) (instance? js/Int32Array vs)
+                    (if (nil? labels)
+                      (= code -1)
+                      (and (or (instance? js/Uint8Array labels)
+                               (instance? js/Uint16Array labels)
+                               (instance? js/Uint32Array labels))
+                           (= n (alength labels)) (js/Number.isInteger code)
+                           (<= 0 code 4294967295))))
+       (throw (ex-info "Invalid count inputs" {:op op :constant k})))
+     (if (and (vector-bound? k) (or (nil? labels) (and (instance? js/Uint8Array labels) (< code 256))))
+       (let [{:keys [input exports codes]} @backend
+             f (aget exports (str "count_" export-name))
+             cap (alength input)]
+         (if (<= n cap)
+           (do (.set input vs)
+               (when labels (.set codes labels))
+               (f n k code))
+           (loop [i 0 total 0]
+             (if (< i n)
+               (let [end (min n (+ i cap))]
+                 (.set input (.subarray vs i end))
+                 (when labels (.set codes (.subarray labels i end)))
+                 (recur end (+ total (f (- end i) k code))))
+               total))))
+       (if labels
+         (loop [i (.indexOf labels code) total 0]
+           (if (neg? i) total
+               (recur (.indexOf labels code (inc i))
+                      (if (pred (aget vs i) k) (inc total) total))))
+         (loop [i 0 total 0]
+           (if (== i n) total
+               (recur (inc i) (if (pred (aget vs i) k) (inc total) total)))))))))
+
 (defn select-i32
   "Return a Uint32Array of ascending offsets in the supplied Int32Array.
    Compare against a number using one of = not= < <= > >=. Thresholds outside
@@ -78,6 +122,6 @@
     (when-not (and pred (number? k) (instance? js/Int32Array vs))
       (throw (ex-info "Expected an Int32Array, comparison symbol and number"
                       {:op op :constant k})))
-    (if (and (enabled?) (js/Number.isInteger k) (<= -2147483648 k 2147483647))
+    (if (vector-bound? k)
       (vectorized @backend vs export-name k)
       (scalar vs pred k))))

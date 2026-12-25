@@ -202,18 +202,21 @@
   (when-some [i (first-row b e)]
     (when (or (= (inc i) (length b)) (not= e (entity-at b (inc i)))) i)))
 
+(defn- run-values [b start e]
+  (loop [i start result #{}]
+    (let [out (conj result (value-at b i))
+          j (inc i)]
+      (if (and (< j (length b)) (== (entity-at b j) e))
+        (recur j out)
+        out))))
+
 (defn lookup
   "Find the block, then use arithmetic or binary search to locate e's run."
   [{:keys [blocks]} e]
   (if-let [[_ token] (floor-entry blocks e)]
     (let [b (block token)]
       (if-some [start (first-row b e)]
-        (loop [i start result #{}]
-          (let [out (conj result (value-at b i))
-                j (inc i)]
-            (if (and (< j (length b)) (== (entity-at b j) e))
-              (recur j out)
-              out)))
+        (run-values b start e)
         #{}))
     #{}))
 
@@ -223,6 +226,30 @@
   (when-let [[_ token] (floor-entry blocks e)]
     (let [b (block token)]
       (when-some [i (first-row b e)] (value-at b i)))))
+
+(defn gather!
+  "Walk one attribute in entity order. Write to the caller's private
+   row array at the original request positions, including duplicates."
+  [{:keys [blocks]} a many? ids order rows]
+  (let [first-id (aget ids (if order (aget order 0) 0))
+        start (or (first (floor-entry blocks first-id)) first-id)
+        n (alength ids)]
+    (loop [i 0 bs (-sorted-seq-from blocks start true)]
+      (when (and bs (< i n))
+        (let [b (block (val (first bs)))
+              more (next bs)
+              end (if more (key (first more)) 4294967296)
+              j (loop [j i]
+                  (if (== j n) j
+                      (let [ix (if order (aget order j) j)
+                            e (aget ids ix)]
+                        (if (>= e end) j
+                            (do
+                              (when-some [r (first-row b e)]
+                                (aset rows ix (assoc (aget rows ix) a
+                                                     (if many? (run-values b r e) (value-at b r)))))
+                              (recur (inc j)))))))]
+          (recur j more))))))
 
 (defn string-block
   "Inspect the block containing this entity. Copy into persistent values so
@@ -410,6 +437,75 @@
         (emit-dict! out 0 false b op pred k nil)
         out)
       :else (offsets-where (length b) #(pred (aget vs %) k)))))
+
+(defn count-matches
+  "Count rows in one single-valued column. Nil asks for the ordinary ID scan."
+  [table op k]
+  (cond
+    (nil? op) (:rows table)
+    (and (= :int (:type table)) (number? k))
+    (reduce-kv (fn [n _ token]
+                 (let [^Block b (block token)]
+                   (+ n (simd/count-i32 (.-vs b) op k))))
+               0 (:blocks table))))
+
+(defn- aligned-fold
+  "Use positions only if both sides prove the same consecutive IDs. Discard
+   the partial result on any mismatch, including one in the last block."
+  [left right init f]
+  (let [blocks (:blocks right)]
+    (when (= (count (:blocks left)) (count blocks))
+      (reduce-kv
+       (fn [acc base token]
+         (let [^Block a (block token) ^Block b (some-> (get blocks base) block)]
+           (if (and b (nil? (.-es a)) (nil? (.-es b)) (== (length a) (length b)))
+             (f acc a b)
+             (reduced nil))))
+       init (:blocks left)))))
+
+(defn paired-count
+  "Apply a block-local dictionary code as an additional integer scan mask."
+  [numbers op k labels v]
+  (when (and op (= :int (:type numbers)) (number? k)
+             (not (and (= op '=) (:index numbers)))
+             (#{:string :keyword :any :boolean} (:type labels)) (nil? (:index labels)))
+    (let [pred (get cmp/predicates op)]
+      (aligned-fold
+       numbers labels 0
+       (fn [n ^Block a ^Block b]
+         (let [code (code-for (.-dictionary b) v)
+               vs (.-vs a) codes (.-vs b)]
+           (cond
+             (neg? code) n
+             codes (+ n (simd/count-i32 vs op k codes code))
+             ;; A distinct string block uses the row number as its code.
+             (pred (aget vs code) k) (inc n)
+             :else n)))))))
+
+(defn grouped-matches
+  "Feed one integer predicate into local histogram bins. Codes are block-local."
+  [filter-table op k groups]
+  (when (and (= :int (:type filter-table)) op (number? k)
+             (not (and (= op '=) (:index filter-table))))
+    (some->
+     (aligned-fold
+      filter-table groups (transient {})
+      (fn [out ^Block a ^Block b]
+        (let [positions (simd/select-i32 (.-vs a) op k)
+              n (alength positions) dict (.-dictionary b) vs (.-vs b)]
+          (cond
+            (zero? n) out
+            (and dict vs)
+            (let [bins (js/Uint32Array. (alength dict))]
+              (dotimes [i n]
+                (let [code (aget vs (aget positions i))]
+                  (aset bins code (inc (aget bins code)))))
+              (merge-bins! out dict bins))
+            :else
+            (loop [i 0 m out]
+              (if (== i n) m
+                  (recur (inc i) (add-count! m (value-at b (aget positions i)) 1))))))))
+     persistent!)))
 
 (defn- select-block [b op k pred typed-int?]
   (let [offsets (matching-offsets b op k pred typed-int?)]

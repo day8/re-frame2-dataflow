@@ -1,6 +1,7 @@
 (ns perf
   "Small, repeatable Chromium workloads. Keep construction and checks out of timed regions."
-  (:require [re-frame2.dataflow :as d]))
+  (:require [re-frame2.dataflow :as d]
+            [re-frame2.dataflow.simd :as simd]))
 
 (def n 16384)
 (def edits 128)
@@ -105,5 +106,42 @@
       :path (edit-case base :path #(str "renamed/" %))
       :pay (edit-case base :pay #(+ 170000 %))})))
 
+(defn- consumers []
+  (let [n 65536
+        rows (mapv (fn [i] (assoc (employee i) :dept (+ 100001 (mod i 64)))) (range 1 (inc n)))
+        db (d/db-with (d/empty-db (assoc schema :dept {:type :ref} :region {:type :int}))
+                      (into rows (map (fn [i] {:db/id (+ 100001 i) :region (mod i 4)}) (range 64))))
+        q '[:find (count ?e) :in $ ?k :where [?e :pay ?p] [(>= ?p ?k)]]
+        pair '[:find (count ?e) :where [?e :team "team/0"] [?e :pay ?p] [(>= ?p 110000)]]
+        groups '[:find ?t (count ?e) :where [?e :pay ?p] [(>= ?p 110000)] [?e :team ?t]]
+        matched (filterv #(>= (:pay %) 110000) rows)
+        counts (frequencies (map :team matched))
+        trial (fn [query expected & args]
+                (measure 8 #(apply d/q query db args) #(check expected %)))
+        filtered (fn []
+                   {:count (trial q #{[(count matched)]} 110000)
+                    :miss (trial q #{} 160000)
+                    :pair (trial pair #{[(counts "team/0")]})
+                    :groups (trial groups (set (map vec counts)))})
+        pull (fn [ids]
+               (let [fields [:pay :team] expected (mapv #(d/pull db fields %) ids)]
+                 (measure (if (< (count ids) 100) 64 1)
+                          #(d/pull-many db fields ids)
+                          #(check expected %))))]
+    (try
+      (simd/disable!)
+      (let [js (filtered)
+            wasm (when (simd/enable!) (filtered))]
+        (clj->js
+         {:scalar js :simd wasm
+          :fields (trial '[:find (count ?e) :where [?e :pay _] [?e :team _]] #{[n]})
+          :join (trial '[:find (count ?e) :where [?d :region 1] [?e :dept ?d]] #{[(/ n 4)]})
+          :window (pull (vec (range 14111 14151)))
+          :scatter (pull (mapv #(inc (mod (* % 7919) n)) (range 40)))
+          :page (pull (vec (range 14111 18207)))
+          :permutation (pull (mapv #(inc (mod (* % 7919) n)) (range 4096)))}))
+      (finally (simd/disable!)))))
+
 (defn init []
+  (aset js/globalThis "measureConsumers" consumers)
   (aset js/globalThis "measureEV" run))

@@ -19,7 +19,7 @@ incrementally maintained Datalog views.
   returns all 16 headcounts in a median of **0.4 ms**.
 * **Small codebase and bundle.** The [implementation](docs/design.md#follow-one-edit)
   is about 2,300 lines. In our [sample app](docs/measurements.md#browser-bundle-size),
-  the database and a one-off query add **18.4 KiB** of gzipped JavaScript.
+  the database and a one-off query add **19.6 KiB** of gzipped JavaScript.
 * **Incremental updates.** The library uses ideas from [differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
   to keep materialised views up to date as facts are added or retracted.
 * **Standalone or with re-frame2.** [Query a snapshot directly](#2-ask-once)

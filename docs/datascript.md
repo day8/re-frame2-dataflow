@@ -9,8 +9,8 @@ For timings and runnable code, see [Dataflow and DataScript in Chromium](datascr
 
 The [DataScript 1.8.1 API](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core)
 lists 50 public entries. Excluding seven JVM-only entries and the
-`data-readers` map leaves 42 documented ClojureScript functions. Six have
-names in common with `re-frame2.dataflow`. All six have differences. The
+`data-readers` map leaves 42 documented ClojureScript functions. Seven have
+names in common with `re-frame2.dataflow`. All seven have differences. The
 count measures names alone. One name, `q`, covers a query language.
 
 ## A query that carries over
@@ -34,7 +34,7 @@ The query uses two known attributes, one database, a scalar parameter and
 a numeric comparison. The schema and the database value are specific to
 this library. Create a new database from your facts before running the query.
 
-## Six familiar names
+## Seven familiar names
 
 | Call here | What to watch when porting |
 | --- | --- |
@@ -43,6 +43,7 @@ this library. Create a new database from your facts before running the query.
 | `(d/with db tx)` | Both snapshots are available. Consumers of `:tx-data`, `:tempids` or `:tx-meta` must change. The [report](values.md#inspect-a-transaction) exposes net signed changes, view changes and work. |
 | `(d/q query db & inputs)` | The result is a set of vectors. Only the [documented subset](queries.md#read-the-query-from-top-to-bottom) works. |
 | `(d/pull db attrs id)` | Flat attribute vectors and `'[*]` work. Existing entities include `:db/id`. References return IDs, many-valued fields are sets and a missing entity returns `nil`. |
+| `(d/pull-many db attrs ids)` | The same flat projection applies to every ID. The result preserves order, duplicates and missing positions. [Try a page of results](values.md#pull-a-page-of-results). |
 | `(d/datoms db attr)` | A different operation. It returns `[entity value]` pairs for one attribute in entity order. There is no transaction coordinate or selectable EAVT, AEVT or AVET index. |
 
 Even if a call succeeds, check the returned map before using it in a view.
@@ -79,7 +80,7 @@ follows its users. A subscription reports changes to a query answer. It cannot
 replace a listener that needs every transaction. Process `d/with` reports in
 the event path if you need the net facts for each batch.
 
-Applications relying on lazy `entity` navigation, `pull-many`, filtered
+Applications relying on lazy `entity` navigation, nested pull patterns, filtered
 databases, index ranges, schema replacement or DataScript serialisation
 will need separate code. Use [snapshot and restore](values.md#save-and-restore)
 for this library's own format. A saved DataScript database is a different format.

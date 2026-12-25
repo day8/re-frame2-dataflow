@@ -277,3 +277,43 @@
                           (storage/lookup-one t e)))
              m))))
      (when present {:db/id e}) (if all? present attrs))))
+
+(defn pull-many [db attrs ids]
+  (when-not (vector? attrs)
+    (throw (ex-info "Pull expects an attribute vector" {:attrs attrs})))
+  (let [all? (= attrs '[*])
+        fields (when-not all? (disj (set attrs) :db/id))
+        ids (to-array ids)
+        n (alength ids)]
+    (doseq [a fields] (table db a))
+    (cond
+      (zero? n) []
+      all? (mapv #(pull db attrs %) ids)
+      :else
+      (let [rows (js/Array. n)
+            dir (:directory db)
+            ordered? (loop [i 0 prev 0 ordered? true]
+                       (if (== i n) ordered?
+                           (let [e (aget ids i)]
+                             (check-id e)
+                             (aset rows i (when (contains? dir e) {:db/id e}))
+                             (recur (inc i) e (and ordered? (<= prev e))))))
+            ;; Avoid sorting a small scattered request or walking thousands
+            ;; of intervening blocks for distant, already ordered IDs.
+            points? (and (< n 128)
+                         (or (not ordered?) (> (- (aget ids (dec n)) (aget ids 0)) (* 512 n))))
+            order (when-not (or ordered? points?)
+                    (let [order (js/Uint32Array. n)]
+                      (dotimes [i n] (aset order i i))
+                      (.sort order (fn [i j] (- (aget ids i) (aget ids j))))))]
+        (doseq [a fields]
+          (let [t (get (:tables db) a) many? (get-in db [:schema a :many?])]
+            (if points?
+              (dotimes [i n]
+                (when-let [row (aget rows i)]
+                  (let [e (aget ids i)
+                        v (if many? (storage/lookup t e) (storage/lookup-one t e))]
+                    (when (if many? (seq v) (some? v))
+                      (aset rows i (assoc row a v))))))
+              (storage/gather! t a many? ids order rows))))
+        (vec rows)))))

@@ -1,9 +1,9 @@
 # Opt-in SIMD for integer scans
 
-The storage layer has one optional WebAssembly operation. Given a signed
-32-bit column, a comparison and a numeric threshold, it finds the matching
-row offsets. Storage reads those offsets to recover the corresponding
-entities and values.
+The storage layer can use WebAssembly to compare signed 32-bit integers
+to a numeric threshold. When the query needs matching IDs, the scan
+returns row offsets. When it only needs a count, it can add up matches
+inside the scan.
 
 ## Check the answer with both settings
 
@@ -26,6 +26,7 @@ scalar ;; => #{[2] [4] [5]}
 
 (simd/enable!)
 (= scalar (d/q paid salaries)) ;; => true
+(d/q '[:find (count ?e) :where [?e :pay ?p] [(>= ?p 100)]] salaries) ;; => #{[3]}
 (simd/disable!) ;; => false
 ```
 
@@ -41,9 +42,16 @@ database values and query results intact.
 ## Which work runs in Wasm?
 
 The `:int` scan supports `=`, `not=`, `<`, `<=`, `>` and `>=`. Each SIMD
-comparison tests four signed integers. The four result bits indicate which
-offsets to emit in ascending order. Up to three remaining rows use scalar
-comparisons in the same module.
+comparison tests four signed integers. The selector emits offsets in
+ascending order. The counter accumulates the four comparison lanes and
+returns one number. Up to three remaining rows use scalar comparisons.
+
+An additional equality on a dictionary column can restrict that count.
+Both blocks must cover exactly the same consecutive IDs. Each block looks
+up the requested value in its own dictionary. The Wasm counter compares
+one byte code per row and combines the two comparisons before counting.
+Wider codes use JavaScript. Misaligned blocks use the ordinary ID
+intersection.
 
 Fractional thresholds and numbers outside the signed 32-bit range use
 JavaScript comparisons to avoid coercion. The module also stays disabled
@@ -64,7 +72,9 @@ loading them. Each four-lane group yields at most four matches, so the write
 cursor cannot overtake the read cursor. Calls run synchronously without
 callbacks into the application.
 
-The boundary copies four bytes per input row and four per match. Small
+The selector copies four bytes per input row and four per match. The
+counter copies four bytes per input row, plus one for an optional code,
+and returns a single number. Small
 blocks and high match rates can favour scalar execution. Compare both
 settings with representative queries and include the cost of gathering
 the result rows.

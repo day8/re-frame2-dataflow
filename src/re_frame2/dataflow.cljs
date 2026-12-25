@@ -24,6 +24,12 @@
   [db attrs id]
   (facts/pull db attrs id))
 
+(defn pull-many
+  "Return one pull result per ID in caller order, including repeated IDs
+   and nil for each missing entity. Explicit fields can be read in batches."
+  [db attrs ids]
+  (facts/pull-many db attrs ids))
+
 (defn datoms
   "Sequence of [entity value] pairs for an attribute in entity order."
   [db attr]
