@@ -227,6 +227,19 @@
     (let [b (block token)]
       (when-some [i (first-row b e)] (value-at b i)))))
 
+(defn column-reader
+  "Private to one projection. Keep the current immutable block across IDs.
+   Sparse columns and out-of-order index hits can jump to a different block."
+  [{:keys [blocks]}]
+  (let [current (volatile! nil)]
+    (fn [e]
+      (let [^Block b @current
+            b (if (and b (<= (.-base b) e (entity-at b (dec (length b)))))
+                b
+                (vreset! current (some-> (floor-entry blocks e) val block)))]
+        (when b
+          (when-some [i (first-row b e)] (value-at b i)))))))
+
 (defn gather!
   "Walk one attribute in entity order. Write to the caller's private
    row array at the original request positions, including duplicates."
@@ -437,6 +450,25 @@
         (emit-dict! out 0 false b op pred k nil)
         out)
       :else (offsets-where (length b) #(pred (aget vs %) k)))))
+
+(defn reduce-matches
+  "Pass one [E V] at a time as separate arguments. Only the current
+   block's offsets are live. An indexed equality already supplies E and V."
+  [{:keys [blocks index type]} op k f init]
+  (if (and index (= op '=))
+    (reduce (fn [acc e] (f acc e k)) init (get index k))
+    (let [pred (cmp/predicates op)
+          int? (and (= :int type) (number? k))]
+      (reduce-kv
+       (fn [acc _ token]
+         (let [b (block token)
+               offsets (when op (matching-offsets b op k pred int?))
+               n (if offsets (alength offsets) (length b))]
+           (loop [i 0 out acc]
+             (if (== i n) out
+                 (let [r (if offsets (aget offsets i) i)]
+                   (recur (inc i) (f out (entity-at b r) (value-at b r))))))))
+       init blocks))))
 
 (defn count-matches
   "Count rows in one single-valued column. Nil asks for the ordinary ID scan."
