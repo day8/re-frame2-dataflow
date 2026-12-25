@@ -1,6 +1,9 @@
 (ns comparison.browser
   "Compare the ClojureScript APIs in the same optimised browser build."
-  (:require [datascript.core :as ds]
+  (:require [comparison.timing :refer [measure query-pair]]
+            [comparison.verify :as verify :refer [check]]
+            [comparison.workloads :as workloads]
+            [datascript.core :as ds]
             [re-frame2.dataflow :as d]))
 
 (defn person [id]
@@ -15,41 +18,6 @@
                 :where [?e :dept ?dept] [?e :pay ?p] [(>= ?p 100000)]])
 (def full '[:find ?e ?dept ?p :where [?e :dept ?dept] [?e :pay ?p]])
 (def edit [[:db/add 1 :pay 110000]])
-
-(defn- check [label x y]
-  (when-not (= x y)
-    (throw (js/Error. (str "Different results for " label)))))
-
-(defn- trial [f batch]
-  (let [start (js/performance.now)
-        out (loop [i 0]
-              (let [value (f i)]
-                (if (< (inc i) batch) (recur (inc i)) value)))
-        elapsed (- (js/performance.now) start)]
-    (when (nil? out) (throw (js/Error. "Expected a result")))
-    (/ elapsed batch)))
-
-;; Batch short calls to reduce timer rounding. A pair gives the number of
-;; calls for [Dataflow DataScript]. Each sample reports ms per call.
-(defn- measure [pass label batch f g]
-  (let [[fb gb] (if (vector? batch) batch [batch batch])
-        [warm samples] (if (= label "load") [2 7] [5 21])
-        pairs (mapv (fn [i]
-                      (if (or (nil? g) (even? (+ i pass)))
-                        [(trial f fb) (when g (trial g gb))]
-                        (let [s (trial g gb)] [(trial f fb) s])))
-                    (range (+ samples warm)))]
-    {:op label :batch batch :ms (subvec pairs warm)}))
-
-(defn- query-pair [pass label batch query db ref]
-  ;; DataScript can return a sequence for grouped counts. Check cardinality
-  ;; as well as the complete unordered answer before timing either library.
-  (let [s (ds/q query ref) a (d/q query db)]
-    (check label (count s) (count a))
-    (check label (set s) (set a)))
-  (measure pass label batch
-           (fn [_] (count (d/q query db)))
-           (fn [_] (count (ds/q query ref)))))
 
 (defn- unindexed [pass n k batch]
   (let [rows (mapv (fn [id] {:db/id id :dept (str "Team " (mod id k))})
@@ -106,4 +74,11 @@
       (query-pair pass "count-by-dept-filtered" [16 1] filtered db ref)]}))
 
 (defn init []
-  (aset js/globalThis "compareNative" (fn [n pass] (clj->js (run n pass)))))
+  (aset js/globalThis "verifyNative" (fn [] (clj->js (verify/run))))
+  (aset js/globalThis "compareNative"
+        (fn [suite n pass]
+          (clj->js (case suite
+                     "employees" (run n pass)
+                     "people" (workloads/people n pass)
+                     "writes" (workloads/writes n pass)
+                     "graphs" (workloads/graphs pass))))))

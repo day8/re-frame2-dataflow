@@ -13,6 +13,7 @@
     "bench:storage": "shadow-cljs release compact && node scripts/bench-storage.mjs",
     "bench:indexes": "shadow-cljs release indexes && node scripts/bench-indexes.mjs",
     "bench:datascript": "cd bench/datascript && node ../../node_modules/shadow-cljs/cli/runner.js release compare && node run.mjs",
+    "test:datascript": "npm run bench:datascript -- --check",
     "test:integration": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js compile smoke && node .shadow-cljs/smoke.js",
     "bench:subscriptions": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js release fanout && node .shadow-cljs/fanout.js",
     "size": "cd integration && node ../node_modules/shadow-cljs/cli/runner.js release size-base size-query size-live && node ../scripts/size.mjs",
