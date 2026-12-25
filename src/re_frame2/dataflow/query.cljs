@@ -351,10 +351,66 @@
                 (persistent! out)
                 (recur (inc i) (conj! out [(aget ids i)])))))))
 
+(defn- projection-columns
+  "Each free value comes from exactly one single-valued column of the
+   same entity. Only total comparisons against constants may move earlier."
+  [db steps seed]
+  (let [entity (first (:terms (first steps)))]
+    (when (and (variable? entity) (not (contains? seed entity)))
+      (loop [i 0 bound #{entity} filters [] fields []]
+        (if (= i (count steps))
+          (into filters fields)
+          (let [{:keys [source terms negative?]} (steps i)
+                [e v] terms
+                table (get-in db [:tables source])
+                free? (and (variable? v) (not (contains? seed v)))
+                [op x y] (:expr (get steps (inc i)))
+                k (resolve-term seed y)
+                guarded? (and free? (= x v)
+                              (or (not (variable? y)) (contains? seed y))
+                              (cmp/scannable? (:type table) op k))]
+            (when (and table (= entity e) (not negative?)
+                       (not (get-in db [:schema source :many?]))
+                       (not (contains? bound v)))
+              (let [column (cond
+                             guarded? [table op k v]
+                             free? [table nil nil v]
+                             (= '_ v) [table nil nil nil]
+                             :else [table '= (resolve-term seed v) nil])
+                    filter? (or guarded? (not free?))]
+                (recur (+ i (if guarded? 2 1)) (if free? (conj bound v) bound)
+                       (if filter? (conj filters column) filters)
+                       (if filter? fields (conj fields column)))))))))))
+
+(defn- project-columns [columns entity seed terms]
+  ;; Slots are private scratch for one result. Missing values eliminate a
+  ;; row, including when the output omits that column. False is a value.
+  (let [[[table op k] & more] columns
+        values (js/Array. (inc (count columns)))
+        readers (into-array (map (fn [[t op k]]
+                                   (let [read (storage/column-reader t)]
+                                     (if-let [pred (cmp/predicates op)]
+                                       (fn [e] (let [x (read e)] (when (and (some? x) (pred x k)) x)))
+                                       read))) more))
+        slots (into {entity 0} (map-indexed (fn [i [_ _ _ v]] [v (inc i)]) columns))
+        positions (mapv #(or (get slots %) (dec (.push values (seed %)))) terms)
+        emit (fn [out e v]
+               (aset values 0 e)
+               (aset values 1 v)
+               (loop [i 0]
+                 (if (== i (alength readers))
+                   (conj! out (mapv #(aget values %) positions))
+                   (if-some [x ((aget readers i) e)]
+                     (do (aset values (+ 2 i) x) (recur (inc i)))
+                     out))))]
+    (persistent! (storage/reduce-matches table op k emit (transient #{})))))
+
 (defn- scan-batch [db {:keys [seed steps projection]}]
   (let [{:keys [entity scans tail] :or {tail steps}} (membership-prefix db steps seed)
         terms (:terms projection)
-        group (when (seq tail) (grouped-scan db seed entity tail terms))
+        group (when (and (:basis projection) (seq tail)) (grouped-scan db seed entity tail terms))
+        columns (when (and (nil? (:basis projection)) (seq tail))
+                  (projection-columns db steps seed))
         buckets (when (and scans (= 1 (count tail)) (:basis projection))
                   (disjoint-count db entity scans tail projection))]
     (cond
@@ -370,6 +426,9 @@
       (and scans (empty? tail)
            (or (= [entity] terms) (histogram/counts-only? terms entity)))
       (project-members db scans terms (some? (:basis projection)))
+
+      columns
+      (project-columns columns (first (:terms (first steps))) seed terms)
 
       scans
       (let [ids (matching-ids db scans)]

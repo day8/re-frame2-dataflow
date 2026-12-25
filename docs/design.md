@@ -73,6 +73,7 @@ altogether. Each step should justify the work it adds.
 | Every spelling in a string block is different | Use the row position as the code | A duplicate needs an explicit code vector |
 | A predicate depends only on a spelling and a constant | Test the block dictionary once and select by code | A comparison with another row value needs a binding |
 | Several filters produce ordered IDs | Intersect the IDs before constructing tuples | A value still used for a join, output or `:with` must survive |
+| A query projects independent fields of one entity | Test filters first, then read values directly into the result | A shared value variable, multiple values per field or a calculation can require the full join |
 | A count asks only which fields exist | Use a single-valued table's row count or sum the populations of qualifying field sets | Numerous distinct field sets favour ordinary scans |
 | The last join counts children of selected parents | Sum reverse bucket sizes for a single-valued reference | A child with multiple parents may be counted twice |
 | Two blocks cover identical consecutive IDs | Apply an integer filter directly to dictionary codes or group bins in matching positions | A gap, repeated ID or different block boundary needs the ordinary intersection |
@@ -80,6 +81,25 @@ altogether. Each step should justify the work it adds.
 | An entity and a value form a unique pair | Count entries by value, using reverse-index sizes when available | A join can create several witnesses for one answer |
 | Two changes project to the same binding | Add their weights and stop propagating a zero | A nonzero change must reach the next operator |
 | A replacement preserves the positions of all entities | Share the ID buffer between the two snapshots | A split, insertion or deletion can change the positions |
+
+### Returning several fields
+
+For a fresh query asking for each qualifying employee's age and surname,
+the first filter supplies matching entities one block at a time. A reverse
+index can supply those candidates directly. Each other column keeps the
+block it last read. It checks the actual entity ID, so a gap in one column
+or a change of block size cannot shift a value onto the wrong person.
+
+The query evaluates independent filters before fetching output fields.
+Only a complete match becomes a result tuple. An absent field eliminates
+the match, while a stored `false` is a value. The set of tuples still
+removes duplicates when several people have the same projected values.
+
+This applies to single-valued facts about one unbound entity and comparisons
+with constants or inputs that are safe for the column type. Computations
+that could raise an error, negation, joins through a second entity and
+multi-valued fields keep the ordinary evaluator. Maintained views retain
+their incremental plans.
 
 ### An example with two different counts
 

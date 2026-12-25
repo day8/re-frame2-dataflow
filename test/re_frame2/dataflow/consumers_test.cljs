@@ -9,6 +9,55 @@
   ;; The differential pipeline has its own binding, join and projection logic.
   (d/view (apply d/materialise db :reference query inputs) :reference))
 
+(deftest column-projections
+  (let [rows [{:db/id 1 :a 20 :b "hi" :c true}
+              {:db/id 3 :a 20 :b "x" :c false}
+              {:db/id 4 :a 31 :c true}
+              {:db/id 5 :b "hi" :c false}
+              {:db/id 8 :a 20 :b "hi" :c true}
+              {:db/id 4294967295 :a 41 :b "hi" :c false}]
+        db (d/db-with (d/empty-db {:a {:type :int :block-size 2}
+                                   :b {:type :string :block-size 3}
+                                   :c {:type :boolean :block-size 1}}) rows)
+        child (d/db-with db [[:db/add 4 :b "hi"] [:db/retract 8 :c true]])
+        cases [['[:find ?e ?n :where [?e :b "hi"] [?e :a ?n] [?e :c true]]]
+               ['[:find ?n ?f ?n :where [?e :a ?n] [?e :b "hi"] [?e :c ?f]]]
+               ['[:find ?f ?s :where [?e :c ?f] [?e :b ?s]]]
+               ['[:find ?e ?n :in $ ?min :where [?e :a ?n] [(> ?n ?min)]] 19.5]
+               ['[:find ?e ?n :in $ ?min :where [?e :a ?n] [(> ?n ?min)]] 999]
+               ['[:find ?s ?e :where [?e :b ?s] [(starts-with? ?s "h")] [?e :a _]]]
+               ['[:find ?n ?k :in $ ?k :where [?e :c ?k] [?e :a ?n]] false]]]
+    (doseq [version [child db] [q & args] cases]
+      (let [expected (apply reference version q args)]
+        (with-redefs [s/select-ids forbidden s/lookup forbidden s/entries forbidden]
+          (is (= expected (apply d/q q version args)) (str q)))))
+    (is (= #{[1 20] [8 20]} (d/q (ffirst cases) db)))
+    (is (= #{[1 20] [4 31]} (d/q (ffirst cases) child)))))
+
+(deftest projection-keeps-witnesses
+  (let [db (d/db-with (d/empty-db {:a {:type :int} :b {:type :int}
+                                   :m {:type :int :many? true}})
+                      [{:db/id 1 :a 7 :b 9 :m [7 8]} {:db/id 2 :a 2 :b 2 :m [7 9]}])]
+    (doseq [q ['[:find ?e ?a :where [?e :a ?a] [?e :b ?a]]
+               '[:find ?e ?a :where [?e :a ?a] [?e :a ?e]]
+               '[:find ?e ?a :where [?e :a ?a] [?e :b ?b] [(< ?a ?b)]]
+               '[:find ?e ?a :where [?e :a ?a] (not [?e :b ?a])]
+               '[:find ?a ?x :where [?e :a ?a] [?e :m ?x]]
+               '[:find ?e ?a :where [?e :a ?a] [?a :b ?v]]
+               '[:find ?e ?x :where [?e :a ?a] [(+ ?a 4) ?x]]]]
+      (is (= (reference db q) (d/q q db)) (str q)))))
+
+(deftest projected-index-hits
+  (let [db (d/db-with
+            (d/empty-db {:flag {:type :boolean :index? true} :v {:type :any :block-size 3}})
+            (mapv (fn [i] (cond-> {:db/id i :flag (odd? i)}
+                           (pos? (mod i 7)) (assoc :v [i (mod i 5)])))
+                  (range 1 129)))]
+    (doseq [q ['[:find ?e ?v :in $ ?flag :where [?e :flag ?flag] [?e :v ?v]]
+               '[:find ?v ?f ?flag :in $ ?flag :where [?e :v ?v] [?e :flag ?f] [(= ?f ?flag)]]]
+            flag [true false]]
+      (is (= (reference db q flag) (d/q q db flag)) (str q)))))
+
 (deftest exact-populations
   (let [db (d/db-with (d/empty-db {:x {:type :int} :y {:type :boolean :many? true}})
                       [{:db/id 1 :x 0 :y [true false]} {:db/id 9 :x 0} {:db/id 10 :y [false]}])
