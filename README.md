@@ -11,19 +11,16 @@ incrementally maintained Datalog views.
 
 ## What's interesting?
 
-* **A different approach to EAV.** The database stores [one EV table per
-  attribute](#how-it-works). This columnar layout enables vectorised
-  scans, with optional [WebAssembly SIMD](docs/simd.md) for integer filters.
-* **Fast queries.** How many employees are on each team? With 16,384
-  employees across 16 teams, our [Chromium benchmark](docs/measurements.md#counting-by-value)
-  returns all 16 headcounts in a median of **0.4 ms**.
+* **Columnar EAV for fast Datalog queries.** [One pair of vectors per
+  attribute](#one-ev-table-per-attribute) enables vectorised scans with
+  JavaScript typed arrays and optional [WebAssembly SIMD](docs/simd.md).
+* **Shared materialised views.** The library uses ideas from
+  [differential dataflow](#how-differential-dataflow-works) to update query
+  results incrementally. [re-frame2 subscriptions](#one-list-two-readers-in-re-frame2)
+  can share a view until the last reader leaves.
 * **Small codebase and bundle.** The [implementation](docs/design.md#follow-one-edit)
-  is about 3,000 lines. In our [sample app](docs/measurements.md#browser-bundle-size),
+  is about **3,000 lines**. In our [sample app](docs/measurements.md#browser-bundle-size),
   the database and a one-off query add **22.5 KiB** of gzipped JavaScript.
-* **Incremental updates.** The library uses ideas from [differential dataflow](#how-differential-dataflow-works)
-  to keep [materialised views](#datalog-and-materialised-views) up to date as facts change.
-* **Standalone or with re-frame2.** [Query a snapshot directly](#2-ask-once-with-datalog)
-  or [share a live query between components](#one-list-two-readers-in-re-frame2).
 
 **[Documentation and tutorials](docs/README.md)**
 
