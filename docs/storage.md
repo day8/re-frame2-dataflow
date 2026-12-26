@@ -5,8 +5,6 @@ salaries as a contiguous array of integers? Follow employee 102 through
 three views of the [directory](../README.md#how-it-works). They describe
 the same data. An application supplies the facts once.
 
-![Bob's row describes three facts. Employee 102 appears once in each of the name, department and salary tables, beside the corresponding value.](row-to-columns.svg)
-
 ## 1. A row for each employee
 
 In a conventional row-oriented table, one record holds an employee's
@@ -38,6 +36,8 @@ examples. Neither has any facts yet.
 
 ## 2. A triple for each fact
 
+![Each employee's row becomes three facts. In Bob's salary fact, 102 comes from his row ID, :salary from the column heading and 95000 from the cell.](row-to-eav.svg)
+
 Look at the triples in the diagram. Each triple answers three
 questions. **E** identifies the entity. **A** names the attribute.
 **V** gives its value. Here are all three facts about Bob.
@@ -63,6 +63,12 @@ would let it read them in sequence?
 `:salary` selects the table containing all salary facts. The attribute
 (A) is implicit in the choice of table, so each entry needs only an
 entity ID (E) and a value (V). That's why we call it an **EV table**.
+
+![Three dictionary keys point to pairs of vectors. The :salary key selects IDs 101, 102 and 103 alongside salaries 120000, 95000 and 105000.](attribute-map.svg)
+
+Read the same fact in reverse. The second value in the salary table is
+`95000`. The ID at the same position is `102`. The dictionary key gives
+us the missing attribute, so we can recover `[102 :salary 95000]`.
 
 This layout is a form of **vertical partitioning**. Abadi and colleagues
 describe the same idea for RDF triples in [section 3.1 of their 2007 paper](https://www.cs.umd.edu/~abadi/abadirdf.pdf#page=4).
@@ -357,10 +363,18 @@ change when the block is rewritten.
 
 ## Reading
 
-A [covering index](https://www.sqlite.org/optoverview.html#covering_indexes)
-contains all the data a query needs. The letters describe the sort order.
-EAV starts with the entity. AEV and AVE start with the attribute, then
-sort by entity or value respectively. VAE starts with the value.
+A [covering index](https://www.sqlite.org/queryplanner.html#covering_indexes)
+contains all the data a particular query needs. In an index name, the
+letters describe the sort order. EAV starts with the entity. AEV and AVE
+start with the attribute, then sort by entity or value respectively.
+[Bob's salary in three index orders](../README.md#why-keep-facts-in-several-orders)
+illustrates which questions each order helps answer.
+
+Choosing a table by attribute and reading pairs in entity order gives
+the access pattern of AEV. Within a multivalued attribute, values for
+the same ID have no guaranteed order. The attribute dictionary maps
+each key to a table. A string dictionary inside a block maps small
+integer codes to strings.
 
 The directory queries can use the same EV tables without keeping a
 complete copy of the facts in each order.

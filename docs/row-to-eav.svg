@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 444" width="960" height="444"
+     role="img" aria-labelledby="title description">
+  <title id="title">Three employee rows become nine entity, attribute and value facts</title>
+  <desc id="description">Each fact pairs an employee ID with a column heading and the value in that cell.
+    Employee 101 is Maya in engineering, earning 120000. The highlighted row for employee 102
+    becomes three facts: 102 :name "Bob", 102 :dept :engineering and 102 :salary 95000.
+    Employee 103 is Nora in sales, earning 105000.</desc>
+  <style>
+    text { font: 18px Arial, Helvetica, sans-serif; fill: #152b40 }
+    .title { font-size: 23px; font-weight: 700; letter-spacing: -.45px }
+    .note { fill: #475d71 }
+    .caption { font-size: 16px; font-weight: 600; fill: #42586d }
+    .code { font: 18px "SFMono-Regular", Consolas, "Liberation Mono", monospace }
+    .bob { font-weight: 700; fill: #005f48 }
+    .key { font-weight: 700; fill: #214ab8 }
+    .step { font-size: 17px; font-weight: 700; fill: white; text-anchor: middle }
+    .frame { stroke: #c7d3df; stroke-width: 1.2; fill: white }
+    .rule { stroke: #d6dfe8; fill: none }
+    .trace { stroke: #9aadc1; stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round }
+    .focus { stroke: #008060; stroke-width: 2.4 }
+  </style>
+  <rect x="1" y="1" width="958" height="442" rx="20" fill="#f7f9fc" stroke="#d6dfe8"/>
+
+  <circle cx="46" cy="41" r="16" fill="#193550"/>
+  <text x="46" y="47" class="step">1</text>
+  <text x="74" y="49" class="title">Three employee rows</text>
+  <text x="30" y="90" class="note">Each employee has a name, a department and</text>
+  <text x="30" y="115" class="note">a salary. Follow Bob’s row in green.</text>
+
+  <!-- The row ID, the salary heading and Bob's salary form the example below. -->
+  <g transform="translate(30 157)">
+    <rect width="430" height="172" rx="12" class="frame"/>
+    <path class="rule" d="M0 40H430"/>
+    <rect x="1" y="84" width="428" height="44" fill="#d4f5e7"/>
+    <path fill="#00785b" d="M0 84H4V128H0Z"/>
+    <rect x="328" y="6" width="92" height="28" rx="6" fill="#e7eeff"/>
+    <rect x="10" y="92" width="48" height="28" rx="6" fill="#005f48"/>
+    <rect x="349" y="92" width="71" height="28" rx="6" fill="#005f48"/>
+    <text x="18" y="26" class="caption">ID</text>
+    <text x="78" y="26" class="code key">:name</text>
+    <text x="171" y="26" class="code key">:dept</text>
+    <text x="411" y="26" class="code key" text-anchor="end">:salary</text>
+    <text y="68" class="code"><tspan x="18">101</tspan><tspan x="78">"Maya"</tspan><tspan x="171">:engineering</tspan><tspan x="411" text-anchor="end">120000</tspan></text>
+    <text y="112" class="code bob"><tspan x="18" fill="white">102</tspan><tspan x="78">"Bob"</tspan><tspan x="171">:engineering</tspan><tspan x="411" text-anchor="end" fill="white">95000</tspan></text>
+    <text y="156" class="code"><tspan x="18">103</tspan><tspan x="78">"Nora"</tspan><tspan x="171">:sales</tspan><tspan x="411" text-anchor="end">105000</tspan></text>
+  </g>
+
+  <g text-anchor="middle">
+    <text x="87" y="368" class="caption">E · Row ID</text>
+    <text x="235" y="368" class="caption key">A · Column heading</text>
+    <text x="394" y="368" class="caption">V · Cell value</text>
+    <rect x="63" y="383" width="48" height="28" rx="6" fill="#005f48"/>
+    <rect x="189" y="383" width="92" height="28" rx="6" fill="#e7eeff"/>
+    <rect x="358" y="383" width="72" height="28" rx="6" fill="#005f48"/>
+    <text y="403" class="code bob"><tspan x="87" fill="white">102</tspan><tspan x="235" class="key">:salary</tspan><tspan x="394" fill="white">95000</tspan></text>
+  </g>
+
+  <!-- Each row fans out into one fact per attribute. -->
+  <g class="trace">
+    <path d="M460 219H470C500 219 482 161 516 161H530M470 219C491 219 482 127 516 127H530M470 219C500 219 493 195 516 195H530"/>
+    <path d="M525 122L530 127 525 132M525 156L530 161 525 166M525 190L530 195 525 200"/>
+    <path d="M460 307H470C500 307 482 365 516 365H530M470 307C491 307 482 399 516 399H530M470 307C500 307 493 331 516 331H530"/>
+    <path d="M525 326L530 331 525 336M525 360L530 365 525 370M525 394L530 399 525 404"/>
+    <path class="focus" d="M460 263H530M476 263C500 263 490 229 516 229H530M476 263C500 263 490 297 516 297H530"/>
+    <path class="focus" d="M524 223L530 229 524 235M524 257L530 263 524 269M524 291L530 297 524 303"/>
+  </g>
+  <circle cx="460" cy="263" r="4.5" fill="#00785b"/>
+
+  <circle cx="556" cy="41" r="16" fill="#193550"/>
+  <text x="556" y="47" class="step">2</text>
+  <text x="584" y="49" class="title">Nine EAV facts</text>
+  <g transform="translate(540 68)">
+    <rect width="390" height="348" rx="12" class="frame"/>
+    <rect x="1" y="144" width="388" height="102" fill="#d4f5e7"/>
+    <path fill="#00785b" d="M0 144H4V246H0Z"/>
+    <path class="rule" d="M0 42H390M94 0V348M218 0V348"/>
+    <text x="13" y="27" class="caption">E · Entity</text>
+    <text x="110" y="27" class="caption key">A · Attribute</text>
+    <text x="236" y="27" class="caption">V · Value</text>
+    <text y="65" class="code"><tspan x="29">101</tspan><tspan x="110" class="key">:name</tspan><tspan x="236">"Maya"</tspan></text>
+    <text y="99" class="code"><tspan x="29">101</tspan><tspan x="110" class="key">:dept</tspan><tspan x="236">:engineering</tspan></text>
+    <text y="133" class="code"><tspan x="29">101</tspan><tspan x="110" class="key">:salary</tspan><tspan x="236">120000</tspan></text>
+    <text y="167" class="code bob"><tspan x="29">102</tspan><tspan x="110" class="key">:name</tspan><tspan x="236">"Bob"</tspan></text>
+    <text y="201" class="code bob"><tspan x="29">102</tspan><tspan x="110" class="key">:dept</tspan><tspan x="236">:engineering</tspan></text>
+    <text y="235" class="code bob"><tspan x="29">102</tspan><tspan x="110" class="key">:salary</tspan><tspan x="236">95000</tspan></text>
+    <text y="269" class="code"><tspan x="29">103</tspan><tspan x="110" class="key">:name</tspan><tspan x="236">"Nora"</tspan></text>
+    <text y="303" class="code"><tspan x="29">103</tspan><tspan x="110" class="key">:dept</tspan><tspan x="236">:sales</tspan></text>
+    <text y="337" class="code"><tspan x="29">103</tspan><tspan x="110" class="key">:salary</tspan><tspan x="236">105000</tspan></text>
+  </g>
+</svg>

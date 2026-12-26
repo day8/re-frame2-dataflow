@@ -30,38 +30,84 @@ incrementally maintained Datalog views.
 ## How it works
 
 Imagine a directory that lists **engineers earning at least $100,000**.
-Bob is an engineer earning $95,000. What does the database need to read
-to decide whether to show his name?
+Bob is an engineer earning $95,000. How does the database decide
+whether to show his name?
+
+### EAV
+
+Start with a familiar table, one row per employee. Follow Bob's salary
+in green. The **row ID** tells us who (`102`), the **column heading**
+tells us what (`:salary`), and the **cell** tells us how much (`95000`).
+Together they make one entity–attribute–value fact, `[102 :salary 95000]`.
+
+![Three employee rows become nine EAV facts. Bob's row becomes three facts with ID 102, one each for his name, department and salary.](docs/row-to-eav.svg)
+
+Each ID appears three times, once per attribute. Three employees
+give us nine facts.
+Try reading Nora's department the same way. You should get `[103 :dept :sales]`.
+
+### Why keep facts in several orders?
+
+EAV describes what a fact means. We still have to decide how to store
+and find it. One common approach is to keep several **covering indexes**.
+An index covers a query when it holds everything needed to answer it.
+The order determines which facts sit together.
+
+Here is Bob's salary in three index orders. Start with the fields in bold.
+
+| Question | Order | Same fact, different keys |
+| --- | --- | --- |
+| What do we know about Bob? | EAV | **`102`** · `:salary` · `95000` |
+| What are everyone's salaries? | AEV | **`:salary`** · `102` · `95000` |
+| Who earns exactly $95,000? | AVE | **`:salary` · `95000`** · `102` |
+
+[DataScript](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core#datoms)
+keeps the first two orders for all facts and the third for selected
+attributes. Its indexes also include a transaction ID. Each extra order
+takes space and adds work when a fact changes.
 
 ### One EV table per attribute
 
-Follow Bob's row in green. His name, department and salary give us
-three facts. Read `[102 :salary 95000]` as “employee **102** has a
-**salary** of **$95,000**”. That's entity, attribute and value, or **EAV**.
+Look at the three salary facts. They all say `:salary`. What if we use
+that shared attribute as a **dictionary key**? The key picks a table
+and each entry needs just an entity ID and a value. That's **one EV per A**.
 
-![Three employees have nine facts. Bob's three facts share ID 102. Grouping by attribute puts his name, department and salary in separate tables, each paired with 102.](docs/row-to-columns.svg)
+![An attribute dictionary maps :name, :dept and :salary to three EV tables. Under :salary the IDs 101, 102 and 103 pair with 120000, 95000 and 105000.](docs/attribute-map.svg)
 
-**The attribute is the key to a two-column table.** In the `:salary`
-table, every fact has the same attribute. We only need two parallel
-vectors, one for entity IDs (**E**) and one for values (**V**).
-Our schema declares salaries as integers, so the database can pack
-them into a JavaScript `Int32Array`.
+Follow the `:salary` arrow. Read **down** at `102` to find Bob's salary.
+Read **across** the V vector to see everyone's pay. Each table has two
+parallel vectors ordered by entity ID. The [initial loader](src/re_frame2/dataflow/facts.cljs)
+can build these columns directly from employee records, skipping the
+intermediate table of nine triples.
 
-### What actually takes up space?
+This gives us the attribute-first access of AEV. Dataflow can also
+[reconstruct an employee](docs/storage.md#how-the-directory-stores-fields)
+using a directory of the attributes each ID has. It can answer all three
+questions above without maintaining three full indexes. The trade-off
+is that finding an exact value can require scanning a column. For
+frequent equality lookups, you can [index just that attribute](docs/storage.md#lookup-by-value).
 
-Each table is split into blocks ordered by entity ID. Within a block,
-the same position in E and V gives us the two halves of a fact.
-Let's look inside the salary block and add an office for each employee
-to see what happens when a string repeats.
+### Inside an EV table
 
-![Consecutive IDs start at 101, so Bob's ID 102 places his salary 95000 in slot 1. The office block stores Sydney and Perth once and uses the codes 0, 0, 1.](docs/inside-a-block.svg)
+The arrows show which values belong together. Now let's look at the
+bytes. Each table is split into blocks, and each block can use a compact
+representation suited to its values. Add an office to our example so we
+can see what happens when a string repeats.
 
-* **IDs.** The dashed outlines mark IDs we can calculate. With consecutive
-  IDs we store only the first one. Bob's salary is at position `102 − 101 = 1`,
-  the second slot. Blocks with gaps store [offsets](docs/storage.md#how-the-block-stores-e).
-* **Strings.** The office block stores `"Sydney"` once in a dictionary.
-  Its code, `0`, appears twice in the value vector. Scanning three bytes
-  finds both Sydney employees. With three different names, the name block
+![The first ID is 101. Position 1 gives Bob's ID 102 and salary 95000. The office block stores Sydney and Perth once and uses the codes 0, 0, 1.](docs/inside-a-block.svg)
+
+* **Calculate IDs from positions.** The dashed outlines mark computed IDs.
+  Consecutive IDs need only a starting ID. Bob's salary is at position
+  `102 − 101 = 1`, the second slot. Blocks with gaps store
+  [offsets](docs/storage.md#how-the-block-stores-e).
+* **Pack integers together.** The schema declares salaries as integers.
+  The three values sit side by side in a JavaScript `Int32Array`,
+  four bytes each. A salary scan can read those 12 bytes without
+  touching names or departments.
+* **Share repeated strings.** The office block has its own
+  dictionary mapping codes to strings. Look up `"Sydney"` once and
+  scan `[0 0 1]` for code `0`. Three bytes of codes identify two
+  employees. With three distinct names, the name block
   [needs no code array](docs/storage.md#two-kinds-of-string-column).
 
 ### Which names reach the screen?
@@ -89,11 +135,6 @@ just one name, **Maya**. [Trace this query through the columns](docs/storage.md#
   names. A pull uses it to find the relevant tables. For larger datasets
   the [directory can encode those sets](docs/storage.md#how-the-directory-stores-fields)
   in a byte per ID or omit the codes on a full, uniform page.
-* **Selective indexing.** The same EV table supports lookups by ID and
-  scans by value. This avoids maintaining [multiple covering indexes](docs/storage.md#reading)
-  over the same facts in different orders (EAV, AEV, AVE, VAE).
-  You can add a reverse index to an individual attribute for frequent
-  exact lookups.
 * **Structural sharing.** An edit replaces affected blocks. Snapshots
   [share unchanged data](docs/values.md), so keeping an undo history
   doesn't require copying the whole database on each edit.
