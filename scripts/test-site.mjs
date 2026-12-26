@@ -154,6 +154,17 @@ try {
     if (name === 'eav.md') await checkLesson(page)
     if (name === 'views.md') assert.ok(await page.locator('details pre').count())
   }
+  // The EV per A walkthrough used to have its own URL.
+  for (const [oldPath, newPath] of [
+    ['tour/', 'storage/'],
+    ['tour/#why-keep-facts-in-several-orders', 'storage/#why-keep-facts-in-several-orders'],
+    ['tour/#what-does-vectorisation-buy-us', 'simd/#what-does-vectorisation-buy-us'],
+  ]) {
+    const target = new URL(newPath, base)
+    await page.goto(new URL(oldPath, base).href)
+    await page.waitForURL(target.href)
+    if (target.hash) await page.locator(target.hash).waitFor()
+  }
   for (const [path, selector, expected] of [
     ['try/', '#query-open'], ['compare/', 'tbody tr'],
     ['explainer/columnar-eav.html', '#stage .n', '#{[101 "Maya"]}'],

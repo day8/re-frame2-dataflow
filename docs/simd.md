@@ -1,9 +1,10 @@
 # Opt-in SIMD for integer scans
 
-The storage layer can use WebAssembly to compare signed 32-bit integers
-to a numeric threshold. When the query needs matching IDs, the scan
-returns row offsets. When it only needs a count, it can add up matches
-inside the scan.
+SIMD stands for **single instruction, multiple data**. When salaries
+sit side by side in a typed array, a single WebAssembly instruction
+can compare four 32-bit salaries against the same threshold. If a
+query asks for IDs, the scan returns matching row offsets. If it asks
+for a count, the scan can add up the matches as it goes.
 
 ## Check the answer with both settings
 
@@ -41,10 +42,10 @@ database values and query results intact.
 
 ## Which work runs in Wasm?
 
-The `:int` scan supports `=`, `not=`, `<`, `<=`, `>` and `>=`. Each SIMD
-comparison tests four signed integers. The selector emits offsets in
-ascending order. The counter accumulates the four comparison lanes and
-returns one number. Up to three remaining rows use scalar comparisons.
+The `:int` scan supports `=`, `not=`, `<`, `<=`, `>` and `>=`. The selector
+emits matching offsets in ascending order. The counter adds up the
+matches across all four lanes and returns one number. Up to three
+remaining rows use scalar comparisons.
 
 An additional equality on a dictionary column can restrict that count.
 Both blocks must cover exactly the same consecutive IDs. Each block looks
@@ -62,6 +63,18 @@ and has no imports. Loading it needs no network request.
 Only calls reaching the integer scan use this path. An indexed lookup or a
 transaction propagating a handful of changed tuples can bypass the scan
 entirely. The rest of the query runs in ClojureScript.
+
+## What does vectorisation buy us?
+
+For 65,536 salaries, the 32-bit value buffers occupy **256 KiB**.
+A salary count can read those amounts and return one number, skipping
+the ID vectors and every other attribute.
+
+In a [Chromium measurement](measurements.md#counts-and-page-reads),
+counting salaries of at least $110,000 took 0.55 ms in JavaScript
+and 0.225 ms with SIMD enabled. The times include compiling the
+query and building its result. Returning the matching employees
+would also require collecting their IDs.
 
 ## Memory and cost
 

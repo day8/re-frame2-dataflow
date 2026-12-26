@@ -733,7 +733,7 @@ const frames = [
     body: `<p>Each step removed something redundant. Rows became facts. The repeated attribute became a map key. Tables became vectors tied by position. IDs became arithmetic and values became packed bytes.</p>
       <p><b>What you get.</b> Scans over contiguous typed arrays, a few bytes per fact on long columns, and cheap immutable snapshots.</p>
       <p><b>What it costs.</b> A pull makes one lookup per attribute. Finding an exact value means scanning the column unless you declare <code>:index? true</code>. The tables hold current facts only, with no transaction IDs.</p>
-      <p>Read more in <a href="${docs}tour/">EV per A</a> and <a href="${docs}storage/">Columnar storage</a>, or go on to <a href="differential-dataflow.html">how a query's answer stays current</a>.</p>`,
+      <p>Read more in <a href="${docs}storage/">EV per A</a>, or go on to <a href="differential-dataflow.html">how a query's answer stays current</a>.</p>`,
     scene: () => {
       const forms = [
         ['Rows', '{:db/id  102\n :name   "Bob"\n :dept   :engineering\n :salary 95000}', 'One record per entity.'],
