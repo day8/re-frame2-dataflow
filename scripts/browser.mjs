@@ -124,6 +124,20 @@ try {
     await page.close()
     console.log('Passed playground interactions at ' + width + 'px')
   }
+
+  const report = await browser.newPage()
+  await report.context().setOffline(true)
+  report.setDefaultTimeout(5000)
+  await report.goto(new URL('../bench/datascript/comparison.html', import.meta.url).href)
+  const { rows } = JSON.parse(await report.locator('#dataset').textContent())
+  await report.selectOption('#suite', 'all')
+  assert.equal(await report.locator('tbody tr').count(), rows.length)
+  for (const win of ['df', 'ds']) {
+    await report.selectOption('#order', win)
+    assert.equal(await report.locator('tbody tr').count(), rows.filter(r => r.win === win).length)
+  }
+  await report.close()
+  console.log('Passed offline DataScript comparison filters')
 } finally {
   await browser.close()
 }

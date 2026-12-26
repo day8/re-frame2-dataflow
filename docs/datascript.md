@@ -5,7 +5,8 @@ start by trying one of those queries below. If it passes a connection around,
 uses lookup refs in transactions or uses nested pull to render a component,
 plan to change the application code as well.
 
-For timings and runnable code, see [Dataflow and DataScript in Chromium](datascript-benchmarks.md).
+For timings, runnable code and the interactive comparison, see
+[Dataflow vs DataScript](datascript-benchmarks.md).
 
 The [DataScript 1.8.1 API](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core)
 lists 50 public entries. Excluding seven JVM-only entries and the
@@ -109,7 +110,7 @@ answers. DataScript runs the query, Dataflow runs it on a database with
 no views, and Dataflow reads it from a maintained view. The suite checks
 the exact added and removed tuples against the difference between the two
 DataScript answers, then rereads the parent and ultimately every saved
-version. The same command checks the [benchmark workloads](datascript-workloads.md)
+version. The same command checks the [benchmark workloads](datascript-benchmarks.md#run-the-comparison)
 without collecting timings.
 
 For a migration, start with your actual queries and transactions. Compare
