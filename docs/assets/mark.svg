@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" fill="none">
-  <title>re-frame2-dataflow</title>
-  <rect width="44" height="44" rx="12" fill="#184AD0"/>
-  <path d="M8 22H16Q20 22 22 18T28 14H36 M8 22H16Q20 22 22 26T28 30H36" stroke="#FFF" stroke-width="2.4"/>
-  <circle cx="10" cy="22" r="4" fill="white"/>
-  <circle cx="33" cy="14" r="4" fill="#CDF789"/>
-  <circle cx="33" cy="30" r="4" fill="white"/>
-</svg>

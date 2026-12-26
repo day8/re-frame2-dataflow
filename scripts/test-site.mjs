@@ -14,6 +14,11 @@ try {
   const errors = []
   const ids = new Map()
   const links = []
+  const checkIcon = () => page.evaluate(async () => {
+    const image = new Image()
+    image.src = document.querySelector('link[rel~="icon"]').href
+    await image.decode()
+  })
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
@@ -29,9 +34,12 @@ try {
     }
   })
 
-  for (const name of docs.filter(file => file.endsWith('.md'))) {
-    const url = new URL(name === 'index.md' ? '' : name.slice(0, -3) + '/', base)
+  const pages = docs.filter(name => name.endsWith('.md')).map(name => ({
+    name, url: new URL(name === 'index.md' ? '' : name.slice(0, -3) + '/', base),
+  }))
+  for (const {name, url} of pages) {
     await page.goto(url.href)
+    await checkIcon()
     await page.locator('article h1').first().waitFor()
     await page.locator('article img').evaluateAll(images => Promise.all(images.map(img => img.decode())))
     ids.set(url.pathname, new Set(await page.locator('[id]').evaluateAll(els => els.map(e => e.id))))
@@ -42,6 +50,7 @@ try {
   for (const [path, selector] of [['try/', '#query-open'], ['compare/', 'tbody tr']]) {
     const url = new URL(path, base)
     await page.goto(url.href)
+    await checkIcon()
     await page.locator(selector).first().waitFor()
     ids.set(url.pathname, new Set())
   }
@@ -53,6 +62,11 @@ try {
   }
 
   await page.goto(base.href)
+  const sidebar = await page.locator('.md-nav--primary a[href]').evaluateAll(
+    els => els.map(a => a.href))
+  for (const {name, url} of pages) {
+    assert.ok(sidebar.includes(url.href), name + ' is missing from the sidebar')
+  }
   await page.locator('.md-search__button').click()
   await page.locator('input[name=search]').fill('SIMD')
   await page.getByRole('option').filter({hasText: /SIMD/i}).first().waitFor()

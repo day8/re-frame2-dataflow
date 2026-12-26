@@ -1,4 +1,4 @@
-# Performance and verification
+# Measurements and bundle size
 
 Use the measurements for the kind of work your application does. A search
 box runs fresh queries with changing inputs. A dashboard often keeps one

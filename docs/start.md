@@ -22,11 +22,11 @@ step. Choose the question closest to yours.
 
 | Question | Start here |
 | --- | --- |
-| What does an EAV fact look like? | [Turn a familiar row into facts](tour.md#eav). |
+| What does an EAV fact look like? | [Turn a familiar row into facts](eav.md#eav). |
 | I know EAV. How does the physical layout differ? | [Compare index orders and paired vectors](tour.md#why-keep-facts-in-several-orders). |
 | Why did the second raise stop early? | [Follow the changes through a query](views.md#how-differential-dataflow-works). |
 | Can I use a normal re-frame2 subscription? | [Share a query between components](re-frame2.md). |
-| Will it help my application? | [Compare fresh queries, edits and live views](datascript-benchmarks.md#when-a-maintained-view-pays-off) and [check the limitations](#scope). |
+| Will it help my application? | [Compare fresh queries, edits and live views](performance.md) and [check the limitations](#scope). |
 
 ## Run the examples
 
@@ -40,7 +40,7 @@ npm ci
 ```
 
 From the repository root, run `npm run tutorial`. It checks the
-[two raises](views.md#give-bob-two-raises) example and all six
+[two raises](views.md#give-bob-two-raises) example and all the
 [lessons](#learn-by-doing). It prints each result beside its source
 location and ends with a `PASS` summary. You don't need a server,
 browser or separate re-frame2 checkout.
@@ -56,6 +56,10 @@ Paste the ClojureScript blocks from one lesson in order. Text after
 any order. Enter `:repl/quit` to exit and start a fresh REPL for each lesson.
 
 ## Learn by doing
+
+Start with [EAV and Datalog](eav.md) to turn facts into a query. If you're
+interested in performance, [pull profiles by ID](ea.md) and [try the same
+query with and without a reverse index](indexes.md#try-it-with-and-without-the-index).
 
 1. [Change and save facts](values.md). Move an employee between teams, handle
    a conflicting edit and restore a saved snapshot.
@@ -106,8 +110,9 @@ start with [the DataScript compatibility guide](datascript.md).
 
 * [Storage layout](storage.md#layout) explains compact strings, typed
   arrays and sharing between snapshots.
-* [The design contract](design.md) traces an edit through the source and
-  explains how views and subscriptions share work.
+* [Differential dataflow](views.md#how-differential-dataflow-works) follows
+  an edit through a query. [Subscription lifetimes](re-frame2.md) explain
+  how components share a result.
 * [Dataflow vs DataScript](datascript-benchmarks.md) compares queries, writes,
   pulls and graph updates in Chromium. Explore the results, run the examples
   or estimate when a maintained view pays off.

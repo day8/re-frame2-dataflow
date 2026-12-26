@@ -16,9 +16,9 @@ Datalog views. Use it on its own in the browser or with re-frame2.
   JavaScript typed arrays and optional [WebAssembly SIMD](https://day8.github.io/re-frame2-dataflow/simd/).
 * **Shared materialised views.** The library uses ideas from
   [differential dataflow](https://day8.github.io/re-frame2-dataflow/views/#how-differential-dataflow-works) to update query
-  results incrementally. [re-frame2 subscriptions](https://day8.github.io/re-frame2-dataflow/views/#one-list-two-readers-in-re-frame2)
+  results incrementally. [re-frame2 subscriptions](https://day8.github.io/re-frame2-dataflow/re-frame2/#one-list-two-readers-in-re-frame2)
   can share a view until the last reader leaves.
-* **Small codebase and bundle.** The [implementation](https://day8.github.io/re-frame2-dataflow/design/#follow-one-edit)
+* **Small codebase and bundle.** The [implementation](https://github.com/day8/re-frame2-dataflow/tree/main/src/re_frame2)
   is about **3,000 lines**. In our [sample app](https://day8.github.io/re-frame2-dataflow/measurements/#browser-bundle-size),
   the database and a one-off query add **22.5 KiB** of gzipped JavaScript.
 

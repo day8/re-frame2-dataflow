@@ -1,23 +1,14 @@
-# From rows to vectors
+# EV per A
 
-Imagine a directory that lists **engineers earning at least $100,000**.
-Bob is an engineer earning $95,000. How does the database decide
-whether to show his name? We'll work it out on paper. You can skip
-straight to [the physical layout](#one-ev-table-per-attribute) if you
-already use EAV.
+The [EAV and Datalog example](eav.md) describes a directory in terms of
+facts. The query says which employees qualify. How can the browser find
+them quickly without building an employee record for every person?
 
-## EAV
+Dataflow groups facts by attribute. A dictionary maps each attribute
+to a two-column table of entity IDs and values. **One EV table per A**
+is a storage choice. You use exactly the same Datalog query either way.
 
-Start with a familiar table, one row per employee. Follow Bob's salary
-in green. The **row ID** tells us who (`102`), the **column heading**
-tells us what (`:salary`), and the **cell** tells us how much (`95000`).
-Together they make one entity–attribute–value fact, `[102 :salary 95000]`.
-
-![Three employee rows become nine EAV facts. Bob's row becomes three facts with ID 102, one each for his name, department and salary.](row-to-eav.svg)
-
-Each ID appears three times, once per attribute. Three employees
-give us nine facts.
-Try reading Nora's department the same way. You should get `[103 :dept :sales]`.
+<span id="eav"></span>
 
 ## Why keep facts in several orders?
 
@@ -94,9 +85,7 @@ First, try the salary test on its own. A **vectorised scan** applies
 `>= 100000` to the salary vector `[120000 95000 105000]`. Positions 0
 and 2 pass. The matching positions in E give us IDs `101` and `103`.
 No employee records need to be built.
-JavaScript handles these three salaries. On longer vectors,
-[optional WebAssembly SIMD](simd.md) can compare four 32-bit
-integers at once.
+JavaScript handles these three salaries. Now combine the two conditions.
 
 | Test | Matching employee IDs |
 | --- | --- |
@@ -117,42 +106,31 @@ How much work does the query need to do? It depends on what we ask for.
   Dataflow can [combine the two tests and count matches](storage.md#what-if-we-only-need-a-count)
   in one pass, without building an intermediate list of IDs.
 
-What about that earlier question, “Who earns exactly $95,000?” The same
-salary vector can answer it with a scan. If you ask often, you can
-[index just that attribute](storage.md#lookup-by-value) to go
-directly from the amount to the matching IDs.
+## What does vectorisation buy us?
+
+SIMD stands for **single instruction, multiple data**. Once salaries sit
+side by side in a typed array, the same comparison can test several at
+once. The optional WebAssembly implementation compares four 32-bit
+integers per instruction. It still needs to get the numbers into
+WebAssembly memory, so short scans can be quicker in JavaScript.
+[Try both paths and check the answers](simd.md).
+
+For a sense of scale, the 65,536 salaries in a 32-bit integer column
+occupy **256 KiB** of value buffers. That figure covers just the amounts.
+The ID vectors, block metadata and other attributes are separate. A
+salary count can work on the amounts and return one number.
+
+In a [Chromium measurement](measurements.md#counts-and-page-reads) on
+65,536 employees, counting salaries of at least $110,000 took 0.55 ms
+in JavaScript and 0.225 ms with SIMD enabled. Reading names, joining
+other columns and constructing a result set involve different work.
 
 ## How does a pull put Bob's row back together?
 
-The attribute dictionary answers “Where are the salaries?” A **pull**
-starts with an entity ID and assembles a record. Given just `102`,
-which tables should we visit to fetch everything we know about Bob?
+So far we've started with an attribute and read its column. What if we
+start with an entity ID? The [EA directory](ea.md) tells a pull which
+attributes Bob has. A [reverse index](indexes.md) starts with a value
+and finds the employees who share it.
 
-Dataflow keeps an **entity directory** for this. It maps each ID to
-the set of attributes that entity has. The entry for `102` points to
-`#{:name :dept :salary}`. The values stay in the EV tables.
-
-![A wildcard pull follows ID 102 to Bob's field set, then looks up 102 in the name, department and salary tables to assemble one employee record.](entity-pull.svg)
-
-`(d/pull db '[*] 102)` follows those three keys and looks up `102` in
-each table. Even if the database has hundreds of other attributes, the
-pull can skip them all. With `(d/pull db [:name] 102)`, the directory
-confirms that Bob has a name and only the name table needs a value
-lookup. [Try a pull with a missing field](storage.md#pulling-one-employee).
-
-We can now answer [all three index questions](#why-keep-facts-in-several-orders)
-with the same EV tables and a compact directory, without maintaining
-a full index in each order.
-
-<details markdown="1">
-<summary>How much space does the directory take?</summary>
-
-Maya, Bob and Nora share one immutable set of field names. On larger
-datasets, the [directory can encode those sets](storage.md#how-the-directory-stores-fields)
-in a byte per ID or omit the codes on a full, uniform page. Snapshots
-also [share unchanged data](values.md), so keeping an undo history
-doesn't require copying the whole database on each edit.
-
-</details>
-
-Next, [express the same question in Datalog](views.md) and keep the result current as salaries change.
+Together these structures let us answer [all three index questions](#why-keep-facts-in-several-orders)
+without maintaining a full copy of every fact in each order.
