@@ -20,10 +20,10 @@ incrementally maintained Datalog views.
 * **Small codebase and bundle.** The [implementation](docs/design.md#follow-one-edit)
   is about 3,000 lines. In our [sample app](docs/measurements.md#browser-bundle-size),
   the database and a one-off query add **22.5 KiB** of gzipped JavaScript.
-* **Incremental updates.** The library uses ideas from [differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
-  to keep materialised views up to date as facts are added or retracted.
-* **Standalone or with re-frame2.** [Query a snapshot directly](#2-ask-once)
-  or [keep a query active while a screen is open](docs/re-frame2.md).
+* **Incremental updates.** The library uses ideas from [differential dataflow](#how-differential-dataflow-works)
+  to keep [materialised views](#datalog-and-materialised-views) up to date as facts change.
+* **Standalone or with re-frame2.** [Query a snapshot directly](#2-ask-once-with-datalog)
+  or [share a live query between components](#one-list-two-readers-in-re-frame2).
 
 **[Documentation and tutorials](docs/README.md)**
 
@@ -81,7 +81,8 @@ Across tables we match **IDs**, since an employee can have a different
 position in each table. Only `101` passes both tests, so we look up
 just one name, **Maya**. [Trace this query through the columns](docs/storage.md#how-the-query-reads-the-columns).
 
-### What this makes possible
+<details>
+<summary>How this layout helps with lookups and edits</summary>
 
 * **Shared field sets.** All three employees have the same attributes.
   Their entries in the entity directory share one immutable set of field
@@ -96,21 +97,24 @@ just one name, **Maya**. [Trace this query through the columns](docs/storage.md#
 * **Structural sharing.** An edit replaces affected blocks. Snapshots
   [share unchanged data](docs/values.md), so keeping an undo history
   doesn't require copying the whole database on each edit.
-* **Incremental queries.** Joins and aggregates can [maintain their
-  answers](docs/queries.md#compose-views) from additions and retractions.
-  Opposing changes can cancel before reaching later stages. An unchanged
-  maintained result keeps its object identity.
-* **Shared work.** In [re-frame2](docs/re-frame2.md), readers of the same
-  query share a plan. Different queries can share a lookup index.
 
-## Give Bob two raises
+</details>
 
-Let's build the directory panel that lists engineers earning at least
-$100,000. Bob is an engineer earning $95,000. He gets two $10,000 raises.
-The panel shows only IDs and names. Which raise changes the list?
+## Datalog and materialised views
+
+So far we've worked out who qualifies by hand. A **Datalog query** describes
+which facts must match and what to return. You can ask it once, or keep
+the answer as a **materialised view**. Dataflow updates that view as
+facts change, so you can read it without running the whole query again.
+
+### Give Bob two raises
+
+Bob earns $95,000. He gets two $10,000 raises. Our directory lists the
+IDs and names of engineers earning at least $100,000. Which raise changes
+the list?
 [Run the example](docs/README.md#run-the-examples) to check your prediction.
 
-### 1. Store the three employees
+#### 1. Store the three employees
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
@@ -129,7 +133,11 @@ The panel shows only IDs and names. Which raise changes the list?
 Selecting `:salary` returns the three ID and salary pairs from the diagram.
 Try `:name` to see how the same IDs connect the two tables.
 
-### 2. Ask once
+#### 2. Ask once with Datalog
+
+Start with a fact we know, `[102 :salary 95000]`. Replace the ID and
+salary with variables and we get `[?e :salary ?s]`, a pattern that
+matches any employee's salary.
 
 ```clojure
 (def seniors
@@ -143,14 +151,17 @@ Try `:name` to see how the same IDs connect the two tables.
 (d/q seniors db) ;; => #{[101 "Maya"]}
 ```
 
-The quote keeps the query as data. The repeated `?e` joins facts about one
-employee. `:where` sets the conditions and `:find` selects the output
-columns. Maya is the only employee who meets both conditions.
+The quote keeps the query as data. Read `:where` first. Repeating `?e`
+means the department, salary and name must belong to the **same employee**.
+The comparison tests `?s`. Then `:find` tells us what to keep for each
+match. The result is a set of ID and name pairs. Maya is the only match.
 
-### 3. Keep the answer up to date
+#### 3. Keep the answer in a materialised view
 
-`d/materialise` runs the query and gives the view a name, `:seniors`.
-Each call to `d/db-with` returns a new snapshot with the view up to date.
+`d/q` gives us one answer. `d/materialise` returns a database with the query
+and its initial result stored under `:seniors`. Each raise creates a new
+snapshot with `d/db-with`. Dataflow uses the changed facts to update the
+result, which `d/view` reads directly.
 
 ```clojure
 (def db0 (d/materialise db :seniors seniors))
@@ -164,16 +175,69 @@ Each call to `d/db-with` returns a new snapshot with the view up to date.
 (= (d/q seniors db2) (d/view db2 :seniors)) ;; => true
 ```
 
-At $105,000, Bob joins Maya on the panel. At $115,000, he still qualifies.
-The second edit removes one qualifying salary and adds another for the
-same ID. Those changes cancel before the name lookup. The result is the
-same object, as `identical?` confirms. The last check runs the query
-from scratch to verify the answer.
+**The database changed twice. The list changed once.** After the second
+raise, `identical?` tells us we still have the very same result object.
+How did the database know it could stop early?
 
-### 4. Try another future
+## How differential dataflow works
 
-What if Bob moved to Sales after his first raise? Start again at `db1`.
-Check the new list and the one you left behind.
+Our query connects a series of steps. Match engineers to salaries,
+test the amount, then look up names. That's the **dataflow**. The join
+keeps an index of engineers. When Bob gets a raise, it can look up
+employee `102` in that index without finding all the engineers again.
+
+The **differential** part is what travels between steps. Each step asks
+“How did my output change?” and passes just those changes along. A row
+travels with a signed count. `−1` removes one copy and `+1` adds one.
+We add the counts for identical rows in the same update. If they add
+up to zero, there's nothing to pass on.
+
+![On the first raise, only Bob's new salary qualifies, so the name lookup receives +1 for ID 102. On the second, both salaries qualify. After dropping the amounts, −1 and +1 for 102 cancel before the lookup.](docs/differential-dataflow.svg)
+
+* **First raise.** We retract Bob's $95,000 salary and add $105,000.
+  Only the addition passes the filter. The next step looks up ID `102`
+  and adds `[102 "Bob"]` to the list. Maya's row never enters this update.
+* **Second raise.** Both $105,000 and $115,000 pass. The query needs
+  the amount only for the comparison, so it can now drop it. That leaves
+  `−1` and `+1` for the **same ID**. They cancel before the name lookup.
+  Even a [second view that counts the list](docs/queries.md#keep-the-same-members)
+  has no change to process.
+
+**What if we showed salaries too?** Add `?s` to `:find` and the two
+rows have different amounts. They can no longer cancel. Both raises
+now change what the reader sees. [Try both raises in the browser](docs/playground.md#predict-which-raise-changes-the-list).
+
+<details>
+<summary>Trace the signed changes in a transaction report</summary>
+
+Replay each raise with `d/with` to inspect the changes. The four numbers
+count the rows each step passes on after combining matching changes.
+They follow the four clauses in `:where`, from department to name.
+
+```clojure
+(def first-raise (d/with db0 [{:db/id 102 :salary 105000}]))
+(def second-raise (d/with db1 [{:db/id 102 :salary 115000}]))
+
+(get-in first-raise [:changes :salary])            ;; => {[102 95000] -1, [102 105000] 1}
+(get-in first-raise [:work :seniors :stage-deltas]) ;; => [0 2 1 1]
+(:view-changes first-raise)                        ;; => {:seniors {[102 "Bob"] 1}}
+
+(get-in second-raise [:changes :salary])            ;; => {[102 105000] -1, [102 115000] 1}
+(get-in second-raise [:work :seniors :stage-deltas]) ;; => [0 2 0 0]
+(:view-changes second-raise)                        ;; => {}
+```
+
+The first zero means Bob's department didn't change. The salary step
+can still match both salary changes against the existing engineers.
+[Try changing his name in the same transaction](docs/queries.md#keep-the-same-members)
+to see when the last step has work of its own.
+
+</details>
+
+<details>
+<summary>What if Bob changed departments instead of getting the second raise?</summary>
+
+Start again at `db1`. Move Bob to Sales and compare the two lists.
 
 ```clojure
 (def moved (d/db-with db1 [{:db/id 102 :dept :sales}]))
@@ -185,9 +249,56 @@ Check the new list and the one you left behind.
 Holding on to `db1` is enough to undo the transfer. A long history retains
 the changed blocks, indexes and results of each version.
 
-If you need the list only while a screen is visible,
-[subscribe to a salary query in re-frame2](docs/re-frame2.md). The
-subscription owns the query and leaves your snapshots alone.
+</details>
+
+The [original differential dataflow model](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
+also tracks *when* each change applies. That lets a computation distinguish
+an input update from a new iteration of a loop. This library uses
+[signed changes and reusable indexes](docs/queries.md#how-the-maintainer-works)
+within one synchronous transaction at a time.
+
+## One list, two readers in re-frame2
+
+A named view is useful when [other queries depend on it](docs/queries.md#compose-views).
+It stays in subsequent snapshots until you [drop it](docs/queries.md#remove-a-view).
+What if only the directory screen needs it?
+
+Imagine a list of names and a badge showing how many people are on that
+list. In re-frame2, **the subscription can own the view**. Both components
+share the work and the last reader to leave releases it. You can use the
+same Datalog query without calling `d/materialise`.
+
+Store `db` from step 1 at `:directory` in re-frame2's application state,
+`app-db`. A pay event replaces the snapshot there with the result of
+`d/db-with`. The event handler needs to know only about salaries.
+
+In your re-frame2 app, use `re-frame.core` as `rf` and
+`re-frame2.dataflow.live` as `live`. At startup, wrap your usual
+adapter with `live/adapter`. Register the query from step 2 as a subscription.
+
+```cljs
+(rf/init! (live/adapter adapter))
+
+(rf/reg-sub ::seniors
+  (live/query [:directory] seniors))
+```
+
+`[:directory]` locates the database in `app-db`. The list displays the
+result of `[::seniors]` and the badge counts its rows.
+
+| What happens on screen | What the readers share |
+| --- | --- |
+| Both subscribe in the same frame. | The first read builds one shared result. The list shows Maya and the badge reads 1. |
+| Bob gets his first raise. | The list gains Bob. The badge counts two rows. |
+| Bob gets his second raise. | The readers get the same result object. The list and count stay the same. |
+| The list unsubscribes. | The badge still uses the query. |
+| The badge unsubscribes too. | re-frame2 releases the plan. A later subscriber starts from the current facts. |
+
+With the plain-atom adapter, a watch on the subscription receives **one
+notification for two raises**. Subscribing and unsubscribing leave the
+database and undo history untouched. [Follow two readers in a running
+re-frame2 example](docs/re-frame2.md) or see how [different queries can
+share an index](docs/re-frame2.md#different-parameters-can-still-share-an-index).
 
 ## Run the playground
 
