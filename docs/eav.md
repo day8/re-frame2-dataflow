@@ -8,10 +8,15 @@ hide:
 
 *Already comfortable with EAV and Datalog? Feel free to skip this page.*
 
-**Which engineers earn at least $100,000?** Return each
-employee's ID and name. Leave salaries out of the result.
+Imagine you're building an employee directory. You have a table of
+employees and a question. **Which engineers earn at least $100,000?**
 
-Pick a name, department or salary to see how Dataflow records it.
+EAV describes the information in the table as individual **facts**.
+Datalog lets you ask questions by matching those facts. You can try
+the examples here in your browser, even if you've never written
+ClojureScript.
+
+Pick any name, department or salary to see the fact behind that cell.
 
 <div id="staff" markdown="1">
 
@@ -23,13 +28,14 @@ Pick a name, department or salary to see how Dataflow records it.
 
 </div>
 
-Maya qualifies. Bob works in Engineering but earns too little. Nora earns
-enough but works in Sales. Both are useful checks on our answer.
+You can answer the question by eye. Maya qualifies. Bob works in
+Engineering but earns too little. Nora earns enough but works in Sales.
+A correct query should return just Maya's ID and name.
 
 ## One cell, one fact { #eav }
 
-“Employee 102 earns $95,000.” In Dataflow that sentence becomes
-`[102 :salary 95000]`.
+Select Bob's salary. Read the three parts of `[102 :salary 95000]` as
+“employee 102 earns $95,000”. Each fact is a **triple**.
 
 * **Entity** — which thing? `102` identifies Bob, even if someone else
   has the same name.
@@ -185,7 +191,7 @@ If you want to inspect their salaries, add `?pay` to the end of the
 
 Bob lists two skills. Maya lists one. Nora hasn't filled in her profile.
 A single `Skill` column would need a list in Bob's cell and an empty
-cell in Nora's. In EAV we can simply add three facts.
+cell in Nora's. With EAV, we add one fact per skill.
 
 ```edn
 [101 :skill :sql]
