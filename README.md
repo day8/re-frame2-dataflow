@@ -45,51 +45,56 @@ Try reading Nora's department the same way. You should get `[103 :dept :sales]`.
 
 ### Why keep facts in several orders?
 
-EAV describes what a fact means. We still have to decide how to store
-and find it. One common approach is to keep several **covering indexes**.
-An index covers a query when it holds everything needed to answer it.
-The order determines which facts sit together.
-
-Here is Bob's salary in three index orders. Start with the fields in bold.
+EAV describes what a fact means. How do we find it quickly? One common
+approach is to index the facts in several orders. Each order groups
+different facts together. The fields in bold are the ones we know
+when we start looking.
 
 | Question | Order | Same fact, different keys |
 | --- | --- | --- |
 | What do we know about Bob? | EAV | **`102`** · `:salary` · `95000` |
 | What are everyone's salaries? | AEV | **`:salary`** · `102` · `95000` |
-| Who earns exactly $95,000? | AVE | **`:salary` · `95000`** · `102` |
+| Which employee IDs match a salary of $95,000? | AVE | **`:salary` · `95000`** · `102` |
+
+A **covering index** contains both the fields a query searches and the
+fields it returns. In the last example, look up `:salary` and `95000`
+together. The matching entry already contains `102`, so we can return
+Bob's ID without a second lookup to fetch his record.
 
 [DataScript](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core#datoms)
-keeps the first two orders for all facts and the third for selected
-attributes. Its indexes also include a transaction ID. Each extra order
-takes space and adds work when a fact changes.
+maintains EAVT and AEVT for all facts and AVET for selected attributes.
+The extra `T` identifies the [transaction that asserted the fact](docs/storage.md#what-does-the-t-in-eavt-mean).
+Each extra index takes space and adds work when a fact changes.
 
 ### One EV table per attribute
 
-Look at the three salary facts. They all say `:salary`. What if we use
-that shared attribute as a **dictionary key**? The key picks a table
-and each entry needs just an entity ID and a value. That's **one EV per A**.
+Look at the three salary facts. They all say `:salary`. Move that shared
+attribute into a **dictionary key**. Its table needs just two columns,
+the entity ID (E) and the value (V). That's **one EV per A**.
 
-![An attribute dictionary maps :name, :dept and :salary to three EV tables. Under :salary the IDs 101, 102 and 103 pair with 120000, 95000 and 105000.](docs/attribute-map.svg)
+![The keys :name, :dept and :salary each point to a table with columns E and V. Reading down the salary table gives IDs 101, 102, 103 and salaries 120000, 95000, 105000. Bob's ID and salary are both second.](docs/attribute-map.svg)
 
-Follow the `:salary` arrow. Read **down** at `102` to find Bob's salary.
-Read **across** the V vector to see everyone's pay. Each table has two
-parallel vectors ordered by entity ID. The [initial loader](src/re_frame2/dataflow/facts.cljs)
-can build these columns directly from employee records, skipping the
-intermediate table of nine triples.
+Follow the `:salary` arrow. Read across the second row and you get
+`[102 95000]`. Now read **down each column** and turn it sideways.
+The result is two parallel vectors. Bob's ID and salary still occupy
+the same position, slot 1 counting from zero.
 
-This gives us the attribute-first access of AEV. Dataflow can also
-[reconstruct an employee](docs/storage.md#how-the-directory-stores-fields)
-using a directory of the attributes each ID has. It can answer all three
-questions above without maintaining three full indexes. The trade-off
-is that finding an exact value can require scanning a column. For
-frequent equality lookups, you can [index just that attribute](docs/storage.md#lookup-by-value).
+Choosing an attribute and then looking up an ID gives us the access
+pattern of AEV. The [initial loader](src/re_frame2/dataflow/facts.cljs)
+can build these vectors directly from employee records.
 
 ### Inside an EV table
 
-The arrows show which values belong together. Now let's look at the
-bytes. Each table is split into blocks, and each block can use a compact
-representation suited to its values. Add an office to our example so we
-can see what happens when a string repeats.
+The attribute dictionary does more than organise the facts. It turns
+each attribute into a **pair of vectors** that the browser can process
+using techniques from modern analytical databases.
+
+A salary filter can scan packed integers, recover the IDs of matching
+employees and read names only for those who qualify.
+
+Each table is split into blocks. Within a block we can choose a compact
+representation for each vector independently. The diagram also shows a
+separate office example to illustrate how repeated strings fit in.
 
 ![The first ID is 101. Position 1 gives Bob's ID 102 and salary 95000. The office block stores Sydney and Perth once and uses the codes 0, 0, 1.](docs/inside-a-block.svg)
 
@@ -109,10 +114,13 @@ can see what happens when a string repeats.
 
 ### Which names reach the screen?
 
-A **vectorised scan** applies the salary test to a block without building
-employee records. JavaScript handles these three salaries. On longer
-vectors, [optional WebAssembly SIMD](docs/simd.md) can compare four
-32-bit integers at once.
+First, try the salary test on its own. A **vectorised scan** applies
+`>= 100000` to the salary vector `[120000 95000 105000]`. Positions 0
+and 2 pass. The matching positions in E give us IDs `101` and `103`.
+No employee records need to be built.
+JavaScript handles these three salaries. On longer vectors,
+[optional WebAssembly SIMD](docs/simd.md) can compare four 32-bit
+integers at once.
 
 | Test | Matching employee IDs |
 | --- | --- |
@@ -120,21 +128,54 @@ vectors, [optional WebAssembly SIMD](docs/simd.md) can compare four
 | Works in Engineering | `101`, `102` |
 | Meets both conditions | **`101`** |
 
-Across tables we match **IDs**, since an employee can have a different
-position in each table. Only `101` passes both tests, so we look up
-just one name, **Maya**. [Trace this query through the columns](docs/storage.md#how-the-query-reads-the-columns).
+How much work does the query need to do? It depends on what we ask for.
+
+* **IDs only.** Intersect the two lists of matching IDs. Only `101`
+  appears in both. We match by ID because an employee can have a
+  different position in each table.
+* **IDs and names.** The [directory query](#2-ask-once-with-datalog)
+  starts with the two engineers. It tests their salaries and reads
+  just one name, **Maya**. Waiting until a row qualifies to fetch its
+  output fields is called [late materialisation](docs/storage.md#how-the-query-reads-the-columns).
+* **A headcount.** When both blocks cover the same consecutive IDs,
+  Dataflow can [combine the two tests and count matches](docs/storage.md#what-if-we-only-need-a-count)
+  in one pass, without building an intermediate list of IDs.
+
+What about that earlier question, “Who earns exactly $95,000?” The same
+salary vector can answer it with a scan. If you ask often, you can
+[index just that attribute](docs/storage.md#lookup-by-value) to go
+directly from the amount to the matching IDs.
+
+### How does a pull put Bob's row back together?
+
+The attribute dictionary answers “Where are the salaries?” A **pull**
+starts with an entity ID and assembles a record. Given just `102`,
+which tables should we visit to fetch everything we know about Bob?
+
+Dataflow keeps an **entity directory** for this. It maps each ID to
+the set of attributes that entity has. The entry for `102` points to
+`#{:name :dept :salary}`. The values stay in the EV tables.
+
+![A wildcard pull follows ID 102 to Bob's field set, then looks up 102 in the name, department and salary tables to assemble one employee record.](docs/entity-pull.svg)
+
+`(d/pull db '[*] 102)` follows those three keys and looks up `102` in
+each table. Even if the database has hundreds of other attributes, the
+pull can skip them all. With `(d/pull db [:name] 102)`, the directory
+confirms that Bob has a name and only the name table needs a value
+lookup. [Try a pull with a missing field](docs/storage.md#pulling-one-employee).
+
+We can now answer [all three index questions](#why-keep-facts-in-several-orders)
+with the same EV tables and a compact directory, without maintaining
+a full index in each order.
 
 <details>
-<summary>How this layout helps with lookups and edits</summary>
+<summary>How much space does the directory take?</summary>
 
-* **Shared field sets.** All three employees have the same attributes.
-  Their entries in the entity directory share one immutable set of field
-  names. A pull uses it to find the relevant tables. For larger datasets
-  the [directory can encode those sets](docs/storage.md#how-the-directory-stores-fields)
-  in a byte per ID or omit the codes on a full, uniform page.
-* **Structural sharing.** An edit replaces affected blocks. Snapshots
-  [share unchanged data](docs/values.md), so keeping an undo history
-  doesn't require copying the whole database on each edit.
+Maya, Bob and Nora share one immutable set of field names. On larger
+datasets, the [directory can encode those sets](docs/storage.md#how-the-directory-stores-fields)
+in a byte per ID or omit the codes on a full, uniform page. Snapshots
+also [share unchanged data](docs/values.md), so keeping an undo history
+doesn't require copying the whole database on each edit.
 
 </details>
 
@@ -166,10 +207,12 @@ the list?
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
 (vec (d/datoms db :salary)) ;; => [[101 120000] [102 95000] [103 105000]]
+(d/pull db [:name] 102)     ;; => {:db/id 102 :name "Bob"}
 ```
 
-Selecting `:salary` returns the three ID and salary pairs from the diagram.
-Try `:name` to see how the same IDs connect the two tables.
+Selecting `:salary` gives all three ID and salary pairs. The pull starts
+with a single ID and returns the requested field. Try changing `[:name]`
+to `'[*]` to reconstruct Bob's row.
 
 #### 2. Ask once with Datalog
 
