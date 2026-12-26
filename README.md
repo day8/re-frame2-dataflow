@@ -59,9 +59,10 @@ npm run test:site
 python -m http.server 8000 --bind 127.0.0.1 --directory out/site
 ```
 
-[Open the local site](http://127.0.0.1:8000/) to preview the guides,
-standalone playground and interactive benchmark comparison. After editing
-Markdown, run `npm run site:docs` to reuse the existing playground.
+[Open the local site](http://127.0.0.1:8000/) to try the inline Datalog
+query, the standalone playground and the interactive benchmark comparison.
+After editing Markdown or the inline example, run `npm run site:docs`
+to reuse the existing playground.
 Add new pages to the navigation in [zensical.toml](zensical.toml).
 
 The [test workflow](.github/workflows/test.yml) checks the site on pull

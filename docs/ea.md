@@ -6,9 +6,9 @@ Given just his ID, how do you know which tables to read?
 
 ## What the directory knows
 
-Dataflow keeps an **entity directory**. Each entity ID (E) points to the
-set of attributes (A) present on that entity. That's the **EA** in the
-title. For Bob, the entry is `102 → #{:name :dept :salary}`.
+Dataflow keeps an [entity directory](storage.md#how-the-directory-stores-fields).
+Each entity ID (E) points to the set of attributes (A) present on that
+entity. That's the **EA** in the title. For Bob, the entry is `102 → #{:name :dept :salary}`.
 
 The directory contains no name, department or salary *values*. A **pull**
 uses the directory to find the keys and reads the values from the EV
@@ -84,6 +84,3 @@ Only the first field set contains both attributes. Its count gives the
 answer without inspecting individual directory entries or reading any
 salaries. Asking who earns **at least $100,000** would require values.
 The field sets alone can't tell us that.
-
-[See how the directory stores shared sets](storage.md#how-the-directory-stores-fields)
-or [look up employees by value](indexes.md).

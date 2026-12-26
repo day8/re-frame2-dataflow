@@ -207,6 +207,3 @@ automatically when its last reader leaves.
 It adds three more employees to our directory. Maya and Zoe qualify at
 the start. Select **Reset**, give Bob two raises and choose **Verify result**.
 Compare the changes to his salary and to the list.
-
-[Continue the walkthrough](playground.md) to explore branches and string
-columns, or to run the same playground locally or offline.

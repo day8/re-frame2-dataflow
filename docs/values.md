@@ -165,8 +165,6 @@ maps contain different block identities and compiled functions. Use
 Each snapshot stores its current facts. Keep the versions you need for
 history. There is no transaction-time column or built-in time travel log.
 
-Next, [write a query](queries.md) to find people by their attributes.
-
 ## Schema and transaction reference
 
 An ID is a positive integer up to 4,294,967,295. Supply IDs yourself.

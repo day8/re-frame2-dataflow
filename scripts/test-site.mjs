@@ -7,6 +7,38 @@ import {chromium} from 'playwright'
 const root = new URL('../out/site/', import.meta.url)
 const base = new URL('https://day8.github.io/re-frame2-dataflow/')
 const docs = await readdir(new URL('../docs/', import.meta.url))
+
+async function checkQuery(page) {
+  const editor = page.getByLabel('Live Datalog query')
+  const result = page.locator('#query-controls samp')
+  const initial = await editor.inputValue()
+  assert.equal(await result.innerText(), '#{[101 "Maya"]}')
+  const lower = initial.replace('100000', '90000')
+  await editor.fill(lower)
+  assert.match(await result.innerText(), /\[101 "Maya"\]/)
+  assert.match(await result.innerText(), /\[102 "Bob"\]/)
+  const salaries = lower.replace(':find ?e ?name', ':find ?e ?name ?s')
+  await editor.fill(salaries)
+  assert.match(await result.innerText(), /\[102 "Bob" 95000\]/)
+  await editor.fill(salaries.replace(':engineering', ':sales'))
+  assert.equal(await result.innerText(), '#{[103 "Nora" 105000]}')
+  await editor.fill('[:find ?pay :where [102 :salary ?pay]]')
+  assert.equal(await result.innerText(), '#{[95000]}')
+  await editor.fill(initial.replace('100000', '125000'))
+  assert.equal(await result.innerText(), '#{}')
+  const tooMany = '[:find ?e :where ' + '[?e :name ?name] '.repeat(7) + ']'
+  for (const bad of [initial.slice(0, -1), initial + ' []', initial.replace(':dept', ':unknown'), tooMany]) {
+    await editor.fill(bad)
+    assert.equal(await editor.getAttribute('aria-invalid'), 'true')
+    assert.ok((await result.innerText()).length > 0)
+    assert.doesNotMatch(await result.innerText(), /^#\{/)
+  }
+  await page.locator('#query-controls button').click()
+  assert.equal(await editor.inputValue(), initial)
+  assert.equal(await editor.getAttribute('aria-invalid'), null)
+  assert.equal(await result.innerText(), '#{[101 "Maya"]}')
+}
+
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
@@ -45,6 +77,7 @@ try {
     ids.set(url.pathname, new Set(await page.locator('[id]').evaluateAll(els => els.map(e => e.id))))
     const hrefs = await page.locator('a[href]').evaluateAll(els => els.map(e => e.href))
     for (const href of hrefs) if (href.startsWith(base.origin + '/')) links.push([name, new URL(href)])
+    if (name === 'eav.md') await checkQuery(page)
     if (name === 'views.md') assert.ok(await page.locator('details pre').count())
   }
   for (const [path, selector] of [['try/', '#query-open'], ['compare/', 'tbody tr']]) {

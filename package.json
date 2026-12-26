@@ -9,7 +9,7 @@
     "tutorial": "node scripts/tutorial.mjs && shadow-cljs compile tutorial && node out/tutorial.js",
     "build": "shadow-cljs release demo && node scripts/offline.mjs",
     "site": "npm run build && npm run site:docs",
-    "site:docs": "uvx zensical@0.1.8 build --clean --strict && node scripts/site.mjs",
+    "site:docs": "shadow-cljs release lesson && uvx zensical@0.1.8 build --clean --strict && node scripts/site.mjs",
     "test:site": "node scripts/test-site.mjs",
     "test:browser": "node scripts/browser.mjs",
     "bench:browser": "shadow-cljs release perf && node scripts/bench-browser.mjs",
