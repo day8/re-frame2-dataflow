@@ -2,7 +2,9 @@
 
 Imagine a directory that lists **engineers earning at least $100,000**.
 Bob is an engineer earning $95,000. How does the database decide
-whether to show his name?
+whether to show his name? We'll work it out on paper. You can skip
+straight to [the physical layout](#one-ev-table-per-attribute) if you
+already use EAV.
 
 ## EAV
 
@@ -54,7 +56,10 @@ The result is two parallel vectors. Bob's ID and salary still occupy
 the same position, slot 1 counting from zero.
 
 Choosing an attribute and then looking up an ID gives us the access
-pattern of AEV. The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs)
+pattern of AEV. What's unusual is how we can read the values by
+themselves. A salary filter can work on a packed column of numbers,
+without reading a single employee name or visiting the department table.
+The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs)
 can build these vectors directly from employee records.
 
 ## Inside an EV table
@@ -62,9 +67,6 @@ can build these vectors directly from employee records.
 The attribute dictionary does more than organise the facts. It turns
 each attribute into a **pair of vectors** that the browser can process
 using techniques from modern analytical databases.
-
-A salary filter can scan packed integers, recover the IDs of matching
-employees and read names only for those who qualify.
 
 Each table is split into blocks. Within a block we can choose a compact
 representation for each vector independently. The diagram also shows a

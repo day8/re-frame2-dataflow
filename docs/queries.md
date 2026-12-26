@@ -45,6 +45,11 @@ Zoe works in Sales. Repeating `?e` joins the two attributes on entity ID.
 A literal such as `:engineering` restricts the match. The wildcard `_`
 matches any value without binding it.
 
+Here we're matching a department and a name on the same entity. A join
+can also follow a relationship between two people. The direction matters
+for speed. [Finding someone's manager and finding everyone that manager
+supervises](datascript-benchmarks.md#what-about-joins) use different lookups.
+
 ### 3. Supply the threshold
 
 ```clojure

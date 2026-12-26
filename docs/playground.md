@@ -6,10 +6,8 @@ watch how the database decides whether the list needs to change.
 
 [Open the live playground](https://day8.github.io/re-frame2-dataflow/try/) to follow this lesson without installing anything.
 
-To run it locally, use Node 24 and JDK 21. Run `npm ci` once, then
-`npm run demo`. Open [localhost:8097](http://localhost:8097/). For an offline
-copy, `npm run build` writes `out/re-frame2-dataflow.html`. Either way the
-database lives in the tab. Refreshing the page starts over.
+The database lives in the tab. Refreshing the page starts over.
+You can also [run the playground offline](#run-the-playground-offline).
 
 ## Predict which raise changes the list
 
@@ -108,3 +106,10 @@ The [column display](https://github.com/day8/re-frame2-dataflow/blob/main/demo/s
 matching labels for teaching. The highlighted people come from `d/q`.
 Follow [the storage walkthrough](storage.md#two-kinds-of-string-column)
 to see how the same search works across blocks.
+
+## Run the playground offline
+
+After [local setup](start.md#run-the-examples), run `npm run build` and open
+`out/re-frame2-dataflow.html`. This single file contains the demo and
+the database engine. If you're editing the demo, run `npm run demo` and
+open [localhost:8097](http://localhost:8097/) instead.
