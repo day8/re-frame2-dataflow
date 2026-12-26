@@ -7,11 +7,13 @@ import { chromium } from 'playwright'
 const output = new URL('../../out/datascript/', import.meta.url)
 const script = fileURLToPath(new URL('main.js', output))
 const sizes = { employees: [4096, 16384], people: [2000, 20000], writes: [128, 1024], graphs: [null] }
-const { values: { suite, check, baseline } } = parseArgs({ options: {
+const { values: { suite, check, baseline, record } } = parseArgs({ options: {
+  record: { type: 'boolean' },
   suite: { type: 'string' }, check: { type: 'boolean' }, baseline: { type: 'string' }
 } })
 if (suite !== undefined && !Object.hasOwn(sizes, suite)) throw Error('Unknown suite ' + suite)
 if (baseline && check) throw Error('Use --baseline with timings enabled')
+if (record && (suite || check || baseline)) throw Error('--record needs a full run with no other options')
 const oldScript = baseline && resolve(fileURLToPath(new URL('../../', import.meta.url)), baseline)
 if (oldScript === script) throw Error('Save the baseline under a separate name')
 
@@ -107,7 +109,14 @@ try {
   for (const key of suite ? [suite] : Object.keys(sizes)) {
     for (const n of sizes[key]) await measure(browser, key, n)
   }
-  if (!check) await writeFile(new URL((suite || 'all') + '.csv', output), csv.join('\n') + '\n')
+  if (!check) {
+    const results = csv.join('\n') + '\n'
+    await writeFile(new URL((suite || 'all') + '.csv', output), results)
+    if (record) {
+      const { publish } = await import('./report.mjs')
+      await publish(results, browser.version())
+    }
+  }
 } finally {
   await browser.close()
 }

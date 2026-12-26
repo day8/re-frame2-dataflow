@@ -37,7 +37,7 @@ runs it with 4,096 people. The last command runs it with 16,384.
 For the [DataScript comparison](datascript-benchmarks.md), run
 `npm run bench:datascript`. It checks the complete answers from both
 ClojureScript libraries in Chromium and saves the individual samples.
-Use [one workload or a saved build](datascript-workloads.md#compare-two-builds)
+Use [one workload or a saved build](datascript-benchmarks.md#compare-two-builds)
 to investigate a specific change.
 Run `npm run bench:indexes` to [compare the same queries with and without a
 reverse index](reverse-indexes.md). This uses a separate page for each setting.
@@ -153,9 +153,9 @@ Joins can produce several matches per person. See [aggregate semantics](aggregat
 for when a query needs to track distinct contributions.
 
 The [DataScript comparison](datascript-benchmarks.md#why-a-filter-changes-the-result)
-also measures filtered counts. Grouping the 9,829 employees earning at
-least $100,000 into two departments took 0.24 ms in Dataflow. The two
-benchmarks have different distributions and sampling methods.
+shows what changes when you count only employees earning at least
+$100,000 in each department. The two benchmarks use different datasets
+and sampling methods.
 
 ## Editing a batch
 

@@ -27,6 +27,7 @@ jobs:
           path: ~/.m2/repository
           key: maven-${{ runner.os }}-${{ hashFiles('shadow-cljs.edn','bench/datascript/shadow-cljs.edn','package-lock.json') }}
       - run: npm ci
+      - run: npm run docs:datascript -- --check
       - run: npm run tutorial
       - run: npm test
       - run: npm run test:release
