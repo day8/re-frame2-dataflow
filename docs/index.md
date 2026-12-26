@@ -11,9 +11,10 @@ hide:
 
 **re-frame2-dataflow** is a ClojureScript library that provides an immutable,
 in-memory entity–attribute–value (EAV) database with incrementally maintained
-Datalog views. Use it on its own in the browser or with re-frame2.
+Datalog views.
 
-**This is just a prototype.**
+!!! warning
+    This is currently just a prototype (with promise)
 
 ## What's interesting?
 
@@ -31,9 +32,8 @@ Datalog views. Use it on its own in the browser or with re-frame2.
 
 ## How does Dataflow relate to re-frame2?
 
-Don't let the name fool you. Like [DataScript](https://github.com/tonsky/datascript),
-Dataflow is a standalone ClojureScript database. **It doesn't depend on
-re-frame2.**
+Don't let the name fool you.  **It doesn't depend on re-frame2.**
+Use it on its own in the browser or with re-frame2.
 
 With the optional adapter, a Datalog query can serve as a re-frame2
 subscription. Dataflow keeps the result up to date as the facts change.
@@ -43,11 +43,11 @@ rename Dataflow first.
 
 ## Acknowledgments
 
-I'd like to thank [Nikita Prokopov](https://github.com/tonsky) for his
-inspiring work on [DataScript](https://github.com/tonsky/datascript).
-Without it, Dataflow wouldn't exist.
+[Nikita Prokopov](https://github.com/tonsky) created the most excellent
+[DataScript](https://github.com/tonsky/datascript). Without it, Dataflow
+wouldn't exist.
 
-I hope he can one day use some of the techniques developed here to make
-DataScript even faster.
+By way of reciprocity, I hope that one day some of the techniques here
+make their way into a faster DataScript.
 
 </div>
