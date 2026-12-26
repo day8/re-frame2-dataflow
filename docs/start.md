@@ -18,15 +18,7 @@ Bob earns $95,000. Predict what the next two raises will do to the list.
    the original list again.
 
 The [playground walkthrough](playground.md) shows what happened at each
-step. Choose the question closest to yours.
-
-| Question | Start here |
-| --- | --- |
-| What does an EAV fact look like? | [Turn a familiar row into facts](eav.md#eav). |
-| I know EAV. How does the physical layout differ? | [Compare index orders and paired vectors](tour.md#why-keep-facts-in-several-orders). |
-| Why did the second raise stop early? | [Follow the changes through a query](views.md#how-differential-dataflow-works). |
-| Can I use a normal re-frame2 subscription? | [Share a query between components](re-frame2.md). |
-| Will it help my application? | [Compare fresh queries, edits and live views](performance.md) and [check the limitations](#scope). |
+step.
 
 ## Run the examples
 
@@ -39,11 +31,10 @@ cd re-frame2-dataflow
 npm ci
 ```
 
-From the repository root, run `npm run tutorial`. It checks the
-[two raises](views.md#give-bob-two-raises) example and all the
-[lessons](#learn-by-doing). It prints each result beside its source
-location and ends with a `PASS` summary. You don't need a server,
-browser or separate re-frame2 checkout.
+From the repository root, run `npm run tutorial` to check the worked
+examples, including [Bob's two raises](views.md#give-bob-two-raises).
+It prints each result beside its source location and ends with a `PASS`
+summary. You don't need a server, browser or separate re-frame2 checkout.
 
 ## Start a ClojureScript REPL
 
@@ -54,25 +45,6 @@ prompt. If you see `No available JS runtime`, wait for `ready!` and retry.
 Paste the ClojureScript blocks from one lesson in order. Text after
 `;; =>` shows the expected result. Entries in sets and maps can appear in
 any order. Enter `:repl/quit` to exit and start a fresh REPL for each lesson.
-
-## Learn by doing
-
-Start with [EAV and Datalog](eav.md) to turn facts into a query. If you're
-interested in performance, [pull profiles by ID](ea.md) and [try the same
-query with and without a reverse index](indexes.md#try-it-with-and-without-the-index).
-
-1. [Change and save facts](values.md). Move an employee between teams, handle
-   a conflicting edit and restore a saved snapshot.
-2. [Build a query](queries.md). Join attributes, supply a parameter and
-   inspect which rows change in two linked views.
-3. [Calculate payroll](aggregates.md). Count everyone on a team even when
-   two employees earn the same salary.
-4. [Follow a graph](recursion.md). Delete a link and see why a destination
-   can still be reachable.
-5. [Try an integer scan with SIMD](simd.md). Check that both settings
-   return the same IDs.
-6. [Look inside the columns](storage.md). Follow three employee rows
-   through nine logical facts into typed arrays and check their sizes.
 
 ## Add Dataflow to a project
 

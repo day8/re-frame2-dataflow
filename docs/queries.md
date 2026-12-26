@@ -219,9 +219,6 @@ Remove dependents first. Keep the original snapshot for comparison.
 Dropping a derived attribute also removes its column.
 An arrangement still used by another view stays in place.
 
-Next, [find out why two salaries of 100 can sum to 100](aggregates.md).
-The rest of this page explains the implementation.
-
 ## How the maintainer works
 
 A materialised plan has a fixed registration order. Each step keeps an index

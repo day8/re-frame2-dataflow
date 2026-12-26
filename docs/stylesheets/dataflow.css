@@ -61,3 +61,61 @@
 .md-typeset p, .md-typeset li { text-wrap: pretty; }
 .md-typeset .df-home { max-width: 38rem; margin: 0 auto; }
 .md-typeset .df-home h1 { font-family: var(--md-text-font); font-weight: 700; letter-spacing: -.045em; }
+
+/* The lesson remains a normal code example until the editor is ready. */
+#query-controls {
+  margin: 1.2em 0;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: .5rem;
+  background: var(--md-code-bg-color);
+  overflow: hidden;
+}
+.df-query-bar, .df-answer {
+  display: flex;
+  align-items: baseline;
+  gap: .55rem;
+  padding: .5rem .8rem;
+  font-size: .72rem;
+}
+.df-query-bar {
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  color: var(--df-ink);
+}
+.df-query-bar button {
+  border: 1px solid currentColor;
+  border-radius: .3rem;
+  color: var(--md-accent-fg-color);
+  padding: .15rem .55rem;
+  cursor: pointer;
+}
+.df-query-bar button:hover { background: var(--df-active); }
+#query-text {
+  display: block;
+  width: 100%;
+  min-height: 7rem;
+  padding: .55rem .8rem;
+  border: 0;
+  background: var(--md-default-bg-color);
+  color: var(--df-ink);
+  font: .75rem/1.55 var(--md-code-font);
+  resize: vertical;
+}
+#query-text:focus { outline: 2px solid var(--md-accent-fg-color); outline-offset: -2px; }
+.df-answer {
+  flex-wrap: wrap;
+  color: var(--md-accent-fg-color);
+  background: var(--df-active);
+}
+.df-answer samp { font-family: var(--md-code-font); color: var(--df-ink); overflow-wrap: anywhere; }
+#query-text[aria-invalid] + .df-answer {
+  color: var(--df-ink);
+  background: var(--md-default-bg-color);
+}
+#query-help {
+  display: block;
+  padding: .5rem .8rem;
+  color: var(--md-default-fg-color);
+  font-size: .68rem;
+}

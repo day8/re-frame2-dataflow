@@ -1,6 +1,9 @@
-// Embed the site's tab icon so each standalone page still works offline.
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 
+await copyFile(new URL('../out/lesson/query.js', import.meta.url),
+               new URL('../out/site/assets/lesson.js', import.meta.url))
+
+// Embed the site's tab icon so each standalone page still works offline.
 const svg = await readFile(new URL('../docs/assets/ev.svg', import.meta.url), 'base64')
 const icon = `<link rel="icon" href="data:image/svg+xml;base64,${svg}">`
 
