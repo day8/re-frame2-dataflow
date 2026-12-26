@@ -1,6 +1,6 @@
 # Reverse indexes
 
-The [EA directory](ea.md) tells us that Bob has a department. To find
+The EA directory tells us that Bob has a department. To find
 the value we can look up Bob's ID in the department table. What if we
 want to go the other way and find everyone in Engineering?
 
@@ -11,7 +11,7 @@ want to go the other way and find everyone in Engineering?
 
 ## Look in the other direction
 
-The [EV table](tour.md#one-ev-table-per-attribute) for `:dept` keeps
+The EV table for `:dept` keeps
 employee IDs in order. Dataflow can locate `102` and read the department
 beside it. To find everyone in Engineering, it can scan the department
 values and collect the corresponding IDs.
@@ -79,5 +79,5 @@ the earlier index.
   an index made the team count much faster, but returning all 62,500 IDs
   took longer. Building the result still costs time.
 
-The [index benchmarks](reverse-indexes.md) include load time, writes,
+The index benchmarks include load time, writes,
 memory and a way to estimate how many lookups repay the extra work.

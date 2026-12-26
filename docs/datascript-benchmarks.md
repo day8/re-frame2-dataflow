@@ -13,8 +13,7 @@ caller needed and whether it could reuse work from a previous query.
 
 [Explore all results](https://day8.github.io/re-frame2-dataflow/compare/) ·
 [Download the interactive comparison](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/comparison.html) ·
-[Download the page medians (CSV)](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/results.csv) ·
-[Compatibility and migration](datascript.md)
+[Download the page medians (CSV)](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/results.csv)
 
 Use the explorer online or download the HTML to open offline. Choose a workload and
 size, search by operation or show just the cases where DataScript was
@@ -34,13 +33,6 @@ difference can reflect noise. Use the rows that match your application.
 **Reading the tables.** Lower time wins. A 2× ratio means the quicker
 operation took half as long. A dash means only Dataflow was measured.
 One millisecond (ms) is 1,000 microseconds (µs).
-
-[Queries](#what-does-a-wider-answer-cost) ·
-[Aggregates](#why-a-filter-changes-the-result) ·
-[Writes](#how-much-does-each-transaction-cost) ·
-[Live views](#when-a-maintained-view-pays-off) ·
-[Graphs](#graph-reachability) ·
-[Reproduce](#run-the-comparison)
 
 ## What does a wider answer cost?
 
@@ -117,9 +109,9 @@ Consider two questions about a staff directory.
 The [general evaluator](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/query.cljs)
 can also produce many intermediate matches before returning a small result.
 Measure the full query. Put selective clauses early and compare a
-[reverse index on the relevant attribute](reverse-indexes.md) if the
+reverse index on the relevant attribute if the
 same value lookup recurs. For a fixed query that stays on screen,
-include the [cost of building and updating a view](#when-a-maintained-view-pays-off).
+include the cost of building and updating a view.
 The tables here do not time the manager example.
 
 ### Fetching a page of records
@@ -259,11 +251,11 @@ in the row**. The interactive comparison also has the 128-person run.
 <!-- /results:writes -->
 
 DataScript was faster at individual inserts and removals. Dataflow had
-the shortest bulk load. Its [initial loader](values.md#load-an-initial-batch)
+the shortest bulk load. Its initial loader
 can pack the columns directly from staged additions. These timings cover
 a vector loaded before any queries are active. With separate
 commits, each child snapshot must preserve its parent. Changing several
-fields together also lets the [entity directory](storage.md#how-the-directory-stores-fields)
+fields together also lets the entity directory
 publish a single final set of fields per person. Batch only when readers
 can wait for the whole transaction.
 
@@ -322,7 +314,7 @@ At 16,384 employees, the view costs 33.9 ms to build. Each edit and read costs 0
 This estimate divides setup time by the saving on each edit. Each sample
 starts at the same parent snapshot. Moving an entire department could
 change many more rows. Rendering and subscription setup are outside the
-timer. See [how re-frame2 releases a view](re-frame2.md).
+timer.
 
 ### Editing a wider result
 
@@ -351,7 +343,7 @@ fresh-query row to assess the benefit of paying for a view up front.
 ## Graph reachability
 
 Which pairs of vertices are connected by one or more edges? Dataflow
-builds a [maintained closure](recursion.md) and DataScript evaluates a
+builds a maintained closure and DataScript evaluates a
 recursive rule. In the last column Dataflow updates its existing closure
 after cutting an edge, while DataScript applies the same edit and reruns
 the rule. **Each time pair lists Dataflow / DataScript.**

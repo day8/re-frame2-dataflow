@@ -12,7 +12,7 @@ You can also [run the playground offline](#run-the-playground-offline).
 ## Predict which raise changes the list
 
 Start with **Reset**. The playground adds Eli, Zoe and Owen to the
-[example directory](views.md#give-bob-two-raises). Maya and Zoe
+example directory. Maya and Zoe
 already qualify. Bob, employee 102, works in Engineering and earns $95,000.
 
 Open **View query**. The first two lines under `:where` connect a team and

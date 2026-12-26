@@ -1,7 +1,7 @@
 # Differential dataflow
 
 Who should appear in a directory of engineers earning at least $100,000?
-A [Datalog query](eav.md) describes which facts must match and what to return.
+A Datalog query describes which facts must match and what to return.
 A **materialised view** keeps the answer ready to read as the facts change.
 
 Think about updating a list by hand. When Bob gets a raise, you could
@@ -10,7 +10,7 @@ each step of a query could do the same thing, telling the next step
 exactly which rows to add or remove. That's the idea behind this example.
 
 We'll build a view, follow two edits through it, check its answer against
-a fresh query and release it. You can [try the edits in your browser](playground.md)
+a fresh query and release it. You can try the edits in the browser playground
 or run the code in a [fresh ClojureScript REPL](start.md#start-a-clojurescript-repl).
 You don't need re-frame2 for either exercise.
 
@@ -18,7 +18,6 @@ You don't need re-frame2 for either exercise.
 
 Bob earns $95,000. He gets two $10,000 raises. Our list displays only
 employee IDs and names. Which raise changes what you see?
-[Run the example](start.md#run-the-examples) to check your prediction.
 
 ### 1. Store the three employees
 
@@ -113,7 +112,7 @@ update. If they add up to zero, there's nothing to pass on.
 * **Second raise.** Both $105,000 and $115,000 pass. The query needs
   the amount only for the comparison, so it can now drop it. That leaves
   `−1` and `+1` for the **same ID**. They cancel before the name lookup.
-  Even a [second view that counts the list](queries.md#keep-the-same-members)
+  Even a second view that counts the list
   has no change to process.
 
 **What if we showed salaries too?** Add `?s` to `:find` and the two
@@ -181,7 +180,7 @@ ClojureScript. It doesn't require a separate dataflow runtime.
 ## Release the view
 
 A named view stays in subsequent snapshots. When you're finished with it,
-drop any [dependent views](queries.md#remove-a-view) first. Our directory
+drop any dependent views first. Our directory
 has just one view, so we can drop it directly.
 
 ```clojure
@@ -197,9 +196,8 @@ no longer maintain that view.
 
 <span id="one-list-two-readers-in-re-frame2"></span>
 
-If only an open screen needs the result, [a re-frame2 subscription can own
-the view](re-frame2.md#one-list-two-readers-in-re-frame2) and release it
-automatically when its last reader leaves.
+If only an open screen needs the result, a re-frame2 subscription can own
+the view and release it automatically when its last reader leaves.
 
 ## Run the playground
 

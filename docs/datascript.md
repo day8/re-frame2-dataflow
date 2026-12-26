@@ -5,9 +5,6 @@ start by trying one of those queries below. If it passes a connection around,
 uses lookup refs in transactions or uses nested pull to render a component,
 plan to change the application code as well.
 
-For timings, runnable code and the interactive comparison, see
-[Dataflow vs DataScript](datascript-benchmarks.md).
-
 The [DataScript 1.8.1 API](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core)
 lists 50 public entries. Excluding seven JVM-only entries and the
 `data-readers` map leaves 42 documented ClojureScript functions. Seven have
@@ -57,12 +54,12 @@ DataScript can return a map containing an ID.
 
 * **Start with** fixed-attribute joins, repeated variables, literals,
   wildcards, scalar `:in` parameters, arithmetic, comparisons, single-pattern
-  `not`, `:with` and [the six aggregates](aggregates.md). Preserve clause
+  `not`, `:with` and the six aggregates. Preserve clause
   order so a variable is bound before a predicate or negation uses it.
 * **Expect to rewrite** scalar, collection, tuple and map return forms,
   pull expressions inside `:find`, attribute variables, multiple databases,
   relation or collection inputs, arbitrary functions, disjunctions,
-  `not-join` and rules. [Reachability](recursion.md) covers transitive
+  `not-join` and rules. Reachability covers transitive
   closure over a reference attribute. It cannot evaluate arbitrary recursion.
 * **Check numeric answers** when changing implementations. This engine uses
   exact accumulation for finite floating-point sums and averages and rounds
@@ -76,7 +73,7 @@ for the source-side contracts.
 
 There is no `create-conn`, `transact!` or `listen!` here. In a re-frame2
 application, keep the database in app-db. An event returns a new value via
-`d/db-with`. Use [a live subscription](re-frame2.md) for a query whose lifetime
+`d/db-with`. Use a live subscription for a query whose lifetime
 follows its users. A subscription reports changes to a query answer. It cannot
 replace a listener that needs every transaction. Process `d/with` reports in
 the event path if you need the net facts for each batch.

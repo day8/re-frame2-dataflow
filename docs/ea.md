@@ -1,12 +1,12 @@
 # EA and pulls
 
 A Datalog query finds the IDs of employees in Engineering. Now you want
-to open Bob's profile. His facts live in separate [EV tables](tour.md).
+to open Bob's profile. His facts live in separate EV tables.
 Given just his ID, how do you know which tables to read?
 
 ## What the directory knows
 
-Dataflow keeps an [entity directory](storage.md#how-the-directory-stores-fields).
+Dataflow keeps an entity directory.
 Each entity ID (E) points to the set of attributes (A) present on that
 entity. That's the **EA** in the title. For Bob, the entry is `102 → #{:name :dept :salary}`.
 
@@ -42,7 +42,7 @@ engineers ;; => #{[101] [102]}
 ```
 
 The query knows which attribute it needs. It can go straight to
-`:dept`, using the column or its [reverse index](indexes.md). It never
+`:dept`, using the column or its reverse index. It never
 has to ask which attributes each person has.
 
 Now pull one complete profile, then just the names of the engineers.
