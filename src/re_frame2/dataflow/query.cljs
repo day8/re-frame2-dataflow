@@ -131,10 +131,30 @@
                (if (= (count bound) (count keep-vars)) out
                    (assoc-in out [i :retain] keep-vars)))))))
 
+(defn- realise-form [form]
+  ;; Query operators are lists of at most three items. Copy computed forms
+  ;; before retaining them and bound the read even for a lazy infinite seq.
+  (cond
+    (vector? form) (mapv realise-form form)
+    (seq? form) (do
+                  (when (and (not (list? form)) (> (bounded-count 4 form) 3))
+                    (fail "Invalid computed query form" :query))
+                  (apply list (map realise-form form)))
+    :else form))
+
+(defn- data-query [query]
+  (if (facts/immutable? query)
+    query
+    (let [copy (realise-form query)]
+      (when-not (facts/immutable? copy)
+        (fail "Queries and inputs must use immutable finite values" :query))
+      copy)))
+
 (defn compile-query [db query inputs]
-  (when-not (and (facts/immutable? query) (every? facts/immutable? inputs))
+  (when-not (every? facts/immutable? inputs)
     (fail "Queries and inputs must use immutable finite values" :query))
-  (let [{:keys [find where in with]} (sections query)
+  (let [query (data-query query)
+        {:keys [find where in with]} (sections query)
         params (vec (rest in))]
     (when-not (and (seq where) (seq find) (or (nil? in) (= '$ (first in)))
                    (every? variable? params) (= (count inputs) (count params) (count (set params)))
@@ -147,7 +167,7 @@
           seed (zipmap params inputs)
           {:keys [source access terms negative?]} (first steps)
           [e v] terms
-          plan {:seed seed :width (count find)
+          plan {:query query :seed seed :width (count find)
                 :steps (prune-bindings (select-scan db seed steps) where find with)
                 :deps (into #{} (keep :source) steps)
                 :projection (project/compile-find find (or with []) (:next-bound (peek steps)))}]
@@ -267,12 +287,33 @@
          (if acc (storage/intersect-ids! acc ids) ids))))
    nil scans))
 
+(defn- entity-join [table [entity value] negative? bindings]
+  ;; :entity fixes the ID and leaves only a fresh variable or wildcard.
+  ;; A scalar read avoids allocating a key, a singleton set and a row.
+  (let [read (storage/column-reader table)]
+    (keep (fn [b]
+            (let [e (resolve-term b entity)
+                  v (when (number? e) (read e))]
+              (if negative?
+                (when (nil? v) b)
+                (when (some? v) (if (= '_ value) b (assoc b value v))))))
+          bindings)))
+
 (defn- run-tail [db seed-rows steps projection]
-  (let [db (arrange (assoc db :arrangements {}) steps)
-        results (reduce (fn [bs {:keys [kind run] :as step}]
-                          (if (= kind :expression)
-                            (keep run bs)
-                            (mapcat #(extend-row db step %) bs)))
+  (let [prepared (volatile! (assoc db :arrangements {}))
+        results (reduce (fn [bs {:keys [kind run access source terms negative?] :as step}]
+                          (cond
+                            (= kind :expression) (keep run bs)
+                            (and (= access :entity) (not (get-in db [:schema source :many?])))
+                            (entity-join (get-in db [:tables source]) terms negative? bs)
+                            (= access :arranged)
+                            (when-let [rows (seq bs)]
+                              ;; One incoming key needs just a single scan.
+                              (if (and (get-in db [:tables source]) (nil? (next rows)))
+                                (extend-row db (assoc step :access :literal) (first rows))
+                                (let [indexed (vswap! prepared arrange [step])]
+                                  (mapcat #(extend-row indexed step %) rows))))
+                            :else (mapcat #(extend-row db step %) bs)))
                         seed-rows steps)]
     (project/batch projection results)))
 

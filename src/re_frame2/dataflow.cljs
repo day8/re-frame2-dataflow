@@ -13,9 +13,11 @@
   [schema]
   (when-not (map? schema)
     (throw (ex-info "Schema must be a map" {})))
+  ;; Keep the fixed set of fields in comparison order. A changed column
+  ;; usually differs at a block token, before a directory or join is walked.
   (reduce-kv facts/add-attribute
-             {:schema {} :tables {} :directory {} :field-sets {} :plans {} :order []
-              :derived #{} :views {} :arrangements {}}
+             (array-map :tables {} :schema {} :order [] :directory {} :field-sets {}
+                        :plans {} :derived #{} :views {} :arrangements {})
              schema))
 
 (defn pull
@@ -68,7 +70,7 @@
 (defn- register [db k spec query inputs]
   (check-name db k)
   (let [[prepared loaded] (flow/prepare db query inputs)]
-    (install prepared k spec (assoc loaded :query query :inputs (vec inputs))
+    (install prepared k spec (assoc loaded :inputs (vec inputs))
              (get-in loaded [:projection :result]))))
 
 (defn materialise
@@ -98,7 +100,7 @@
 (defn- adjust [tuples delta]
   (reduce-kv (fn [s row w] (if (pos? w) (conj s row) (disj s row))) tuples delta))
 
-(defn- step-plan [before {:keys [db updates] :as acc} k]
+(defn- advance-plan [before {:keys [db updates] :as acc} k]
   (let [{:keys [deps reach source] :as plan} (get-in db [:plans k])]
     (if-not (some #(contains? updates %) deps)
       acc
@@ -123,13 +125,15 @@
                   derived? (update :db facts/publish k delta))
                 (update :db query/maintain k delta))))))))
 
-(defn with
-  "Apply one ordered transaction atomically. Return both snapshots, net
-   attribute and view differences, and counts of changes at each active stage."
-  [db tx]
-  (let [delta (facts/transaction db tx)
-        base (facts/publish db delta)
-        next-db (if (seq (:arrangements base)) (reduce-kv query/maintain base delta) base)
+(defn- step-plan [before acc k]
+  (try
+    (advance-plan before acc k)
+    (catch :default error
+      (throw (ex-info (str "Updating view " k " failed. " (ex-message error))
+                      (assoc (ex-data error) :view k) error)))))
+
+(defn- finish [db base delta]
+  (let [next-db (if (seq (:arrangements base)) (reduce-kv query/maintain base delta) base)
         report (reduce (partial step-plan db)
                        {:db next-db :changes delta :view-changes {} :updates delta :work {}}
                        (when (seq delta) (:order db)))]
@@ -138,13 +142,20 @@
     {:db-before db :db-after (:db report) :changes (:changes report)
      :view-changes (:view-changes report) :work (:work report)}))
 
+(defn with
+  "Apply one ordered transaction atomically. Return both snapshots, net
+   attribute and view differences, and counts of changes at each active stage."
+  [db tx]
+  (let [delta (facts/transaction db tx)]
+    (finish db (facts/publish db delta) delta)))
+
 (defn db-with
   "Return a child database. The input remains a usable value."
   [db tx]
-  (or (when (and (empty? (:directory db)) (empty? (:plans db))
-                 (vector? tx) (seq tx) (not (transition/observed? db)))
-        (facts/load-initial db tx))
-      (:db-after (with db tx))))
+  (if-let [[base changes] (when (and (empty? (:directory db)) (sequential? tx))
+                            (facts/load-initial db tx (transition/observed? db)))]
+    (if (seq changes) (:db-after (finish db base changes)) base)
+    (:db-after (with db tx))))
 
 (defn table-info
   "Rows, blocks and typed payload bytes. Excludes dictionaries and indexes."
@@ -222,14 +233,21 @@
                  :else [:materialise k query inputs])))
            (:order db))}))
 
-(defn- restore-table [db a pairs]
-  (let [table (facts/table db a)]
-    (when-not (and (set? pairs)
-                   (every? #(and (vector? %) (= 2 (count %))) pairs)
-                   (or (get-in db [:schema a :many?])
-                       (= (count pairs) (count (into #{} (map first) pairs)))))
-      (throw (ex-info "Invalid snapshot table" {:attribute a :type (:type table)})))
-    (db-with db (map (fn [[e v]] [:db/add e a v]) pairs))))
+(defn- restore-table [db tx a pairs]
+  (let [spec (get-in db [:schema a])
+        invalid #(throw (ex-info "Invalid snapshot table" {:attribute a :type (:type spec)}))
+        seen (when-not (:many? spec) (js/Set.))]
+    (when-not (set? pairs) (invalid))
+    (reduce (fn [out pair]
+              (when-not (and (vector? pair) (= 2 (count pair))) (invalid))
+              (let [[e v] pair]
+                ;; The editor allows overwrites. A saved single-valued
+                ;; column must already have just one pair per numeric ID.
+                (when seen
+                  (when (.has seen e) (invalid))
+                  (.add seen e))
+                (conj! out [:db/add e a v])))
+            tx pairs)))
 
 (defn- restore-definition [db form]
   (let [[kind k a b c] form]
@@ -248,4 +266,6 @@
                  (map? schema) (map? facts) (= (set (keys facts)) (set (keys schema)))
                  (vector? definitions) (every? vector? definitions))
     (throw (ex-info "Invalid snapshot structure or format" {:format format})))
-  (reduce restore-definition (reduce-kv restore-table (empty-db schema) facts) definitions))
+  (let [db (empty-db schema)
+        tx (persistent! (reduce-kv (partial restore-table db) (transient []) facts))]
+    (reduce restore-definition (db-with db tx) definitions)))

@@ -59,6 +59,23 @@
           (is (= initial (read! db)))
           (is (nil? (transition/between db (d/db-with db [{:db/id 1 :other true}])))))))))
 
+(deftest warn-once-for-unmanaged-queries-in-debug-builds
+  (let [handler (live/query [] '[:find ?e :where [?e :team "B"]])
+        [read! close!] (reaction #(handler % [:team]))
+        db (example)
+        calls (volatile! [])
+        prior (.-warn js/console)]
+    (try
+      (set! (.-warn js/console) (fn [msg] (vswap! calls conj msg)))
+      (is (= #{} (handler nil [:team])))
+      (is (= #{[3]} (read! db)))
+      (is (empty? @calls))
+      (dotimes [_ 2] (is (= #{[3]} (handler db [:team]))))
+      (if ^boolean goog.DEBUG
+        (do (is (= 1 (count @calls))) (is (re-find #"live/adapter" (first @calls))))
+        (is (empty? @calls)))
+      (finally (set! (.-warn js/console) prior) (close!)))))
+
 (deftest nested-computations-never-borrow-another-answer
   (let [names (live/query [] '[:find ?t :where [?e :team ?t]])
         above (live/query [] '[:find ?e :in $ ?n :where [?e :salary ?s] [(> ?s ?n)]])

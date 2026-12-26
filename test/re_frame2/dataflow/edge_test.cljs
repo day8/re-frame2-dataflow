@@ -5,6 +5,34 @@
             [clojure.set :as set]
             [re-frame2.dataflow :as d]))
 
+(deftest computed-query-forms-are-frozen
+  (let [q (conj '[:find ?e :where [?e :name _]] (map identity '(not [?e :skip true])))
+        db (-> (d/empty-db {:name {:type :string} :skip {:type :boolean} :extra {:type :any}})
+               (d/db-with [{:db/id 1 :name "Bob"}])
+               (d/materialise :shown q))
+        copy (d/restore (d/snapshot db))]
+    (is (list? (peek (get-in (d/snapshot db) [:definitions 0 2]))))
+    (is (= #{[1]} (d/q q db) (d/view copy :shown)))
+    (is (= #{} (d/view (d/db-with copy [{:db/id 1 :skip true}]) :shown)))
+    (is (thrown? js/Error (d/q (conj q (repeat 'not)) db)))
+    (is (thrown? js/Error (d/q (conj q (map identity ['not #js {}])) db)))
+    (is (thrown? js/Error (d/db-with db [[:db/add 1 :extra (map identity [42])]])))))
+
+(deftest fresh-joins-handle-single-keys-false-missing-and-many
+  (let [db (-> (d/empty-db {:flag {:type :boolean} :tag {:type :keyword :many? true}
+                            :link {:type :ref}})
+               (d/db-with [{:db/id 1 :flag false :link 2 :tag [:a :b]}
+                           {:db/id 2 :flag true :link 3 :tag [:b]}
+                           {:db/id 3 :link 1 :tag [:a]}]))]
+    (doseq [[q answer]
+            [['[:find ?e :where [1 :flag ?f] [?e :flag ?f]] #{[1]}]
+             ['[:find ?e :where [2 :tag ?t] [?e :tag ?t]] #{[1] [2]}]
+             ['[:find ?e :where [1 :tag ?t] [?e :tag ?t]] #{[1] [2] [3]}]
+             ['[:find ?e ?f :where [?e :link ?l] [?l :flag ?f]] #{[1 true] [3 false]}]
+             ['[:find ?e :where [?e :link ?l] (not [?l :flag _])] #{[2]}]
+             ['[:find ?e :where [?e :link ?l] [?l :flag _]] #{[1] [3]}]]]
+      (is (= answer (d/q q db) (d/view (d/materialise db :check q) :check))))))
+
 (deftest keywords-used-by-the-runtime-are-still-data
   ;; cljs.core/select-keys uses this particular keyword as an absence marker.
   (let [k :cljs.core/not-found

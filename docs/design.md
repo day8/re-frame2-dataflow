@@ -34,12 +34,17 @@ To trace a fresh `d/q` instead, start at `compile-query` and `batch` in
 use the same query compiler. [`live.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/live.cljs)
 ties their plans to re-frame2 reactions.
 
-The library has 15 handwritten ClojureScript files (2,909 lines) and a
+The library has 15 handwritten ClojureScript files (2,982 lines) and a
 70-line [C kernel](https://github.com/day8/re-frame2-dataflow/blob/main/wasm/select.c) for optional SIMD. This count includes
 comments and blank lines. It excludes the generated Wasm byte array,
 tests, tools and sample apps. The core requires only ClojureScript.
 
 ### From attribute edits to one directory update
+
+On a first load, `db-with` can [pack a whole batch of additions](values.md#load-an-initial-batch)
+by column. Each pair can also supply a change of +1 for active readers.
+The same view maintenance and subscription handoff run after the columns
+are ready. `restore` loads the base tables before registering any views.
 
 [`facts.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs) checks the net changes
 against each new table. It collects the final field set of each affected
