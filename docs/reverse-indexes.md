@@ -5,7 +5,7 @@ With one million employees, **counting one team's members** took 5.3 ms
 without an index and 0.069 ms with one. **Returning the same 62,500 IDs**
 took 43.6 ms without the index and 56.2 ms with it.
 
-A [reverse index](indexes.md) maps each value to a set
+A reverse index maps each value to a set
 of entity IDs. Add `:index? true` to the attribute's schema to maintain it.
 Every database still has an entity directory and stores the attribute's
 values in entity order. References and unique attributes always get a
@@ -13,10 +13,10 @@ reverse index.
 
 | What you need | Where to start |
 | --- | --- |
-| An occasional exact match | [Scan the column](#finding-one-profile). Measure how often you repeat the lookup. |
-| Frequent equality lookups or counts | [Estimate the payback](#does-the-index-pay-for-itself) for that attribute. |
-| Thousands of IDs for one value | [Time the full result](#counting-a-team-or-listing-its-members). Fetching IDs is only part of the job. |
-| Values above a threshold | [Keep the scan](#exact-salaries-and-salary-ranges). This index supports equality. |
+| An occasional exact match | Scan the column. Measure how often you repeat the lookup. |
+| Frequent equality lookups or counts | Estimate the payback for that attribute. |
+| Thousands of IDs for one value | Time the full result. Fetching IDs is only part of the job. |
+| Values above a threshold | Keep the scan. This index supports equality. |
 
 ## Finding one profile
 

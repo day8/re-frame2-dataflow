@@ -73,7 +73,7 @@ The salary clause binds `?amount` before the comparison uses it. Running a
 fresh query with another threshold leaves the named view unchanged.
 
 For a UI result that should disappear when its final subscriber leaves,
-use [`live/query` in a re-frame2 subscription](re-frame2.md). That uses
+use `live/query` in a re-frame2 subscription. That uses
 the same query syntax. You can leave the database free of UI-specific views.
 
 ### Clause reference
@@ -203,7 +203,7 @@ Put selective inputs early. Clause order is explicit.
 The first result column must be a valid entity ID. The second must satisfy
 the declared type and cardinality. A violation aborts the transaction.
 A derived table can be read with `pull`, queried like any other attribute,
-or accessed as a view. [Closure](recursion.md) supplies the specialised
+or accessed as a view. Closure supplies the specialised
 recursive case for references.
 
 ### Remove a view
@@ -259,7 +259,7 @@ field-set populations, a single-valued column or an index. For a grouped
 count, matching positions within one block can feed the corresponding
 group counters. When subsequent clauses need the IDs, the evaluator
 can intersect the ID vectors and pass surviving bindings onward. For
-single-valued fields of one entity, a [query returning names](storage.md#how-the-query-reads-the-columns)
+single-valued fields of one entity, a query returning names
 can instead read matching IDs from the first column, test remaining
 conditions by ID and fetch output fields only for matches. Other patterns
 use ordinary row matching. The differential path keeps support counts even for

@@ -4,17 +4,6 @@ Use the measurements for the kind of work your application does. A search
 box runs fresh queries with changing inputs. A dashboard often keeps one
 query active across many edits. Those two workloads pay for different things.
 
-| Question | Where to look |
-| --- | --- |
-| How does Dataflow compare with DataScript? | [Same queries in Chromium, with code and timings](datascript-benchmarks.md) |
-| How quickly can I populate a database? | [Initial load](#loading-facts) |
-| How much does it cost to count matches or display a page? | [Counts and page reads](#counts-and-page-reads) |
-| How does the shape of my data affect a scan? | [String searches](#string-searches), [counts](#counting-by-value) and [integer scans](#integer-scans) |
-| Should I maintain a query? | [One edit and a read](#when-to-materialise) and [bulk edits](#editing-a-batch) |
-| Should I declare a reverse index? | [Index costs at four sizes](reverse-indexes.md) and [live subscriptions](#sharing-live-indexes) |
-| What does the client retain or download? | [Directory and columns](#directory-and-columns), [undo history](#memory-for-undo) and [bundle size](#browser-bundle-size) |
-| How can I check the answers? | [Automated checks](#check-the-answers) and [longer histories](#repeat-a-longer-branching-history) |
-
 ## Run the benchmarks
 
 Start at the repository root with Node and a JDK as described in
@@ -34,15 +23,14 @@ The browser command builds and runs the [Chromium benchmark](https://github.com/
 The next command checks fresh counts and page reads in that build.
 `npm run bench` compiles the [Node benchmark](https://github.com/day8/re-frame2-dataflow/blob/main/bench/bench.cljs) and
 runs it with 4,096 people. The last command runs it with 16,384.
-For the [DataScript comparison](datascript-benchmarks.md), run
+For the DataScript comparison, run
 `npm run bench:datascript`. It checks the complete answers from both
 ClojureScript libraries in Chromium and saves the individual samples.
 Use [one workload or a saved build](datascript-benchmarks.md#compare-two-builds)
 to investigate a specific change.
-Run `npm run bench:indexes` to [compare the same queries with and without a
-reverse index](reverse-indexes.md). This uses a separate page for each setting.
-The [subscription](#sharing-live-indexes) and [size](#browser-bundle-size)
-commands also need the re-frame2 sources.
+Run `npm run bench:indexes` to compare the same queries with and without a
+reverse index. This uses a separate page for each setting.
+The subscription and size benchmarks also need the re-frame2 sources.
 
 **Measurement conditions.** Unless otherwise indicated, the Chromium
 benchmarks use [3a47b4e](https://github.com/day8/re-frame2-dataflow/tree/3a47b4e).
@@ -149,10 +137,10 @@ Read [how the two string layouts work](storage.md#two-kinds-of-string-column).
 Each of 32 blocks contains all 16 labels. The grouped view counts 16,384
 byte codes and combines 512 block totals by label. It keeps 16 counts of
 1,024 each. This works because each entity and team pair is unique.
-Joins can produce several matches per person. See [aggregate semantics](aggregates.md)
-for when a query needs to track distinct contributions.
+Joins can produce several matches per person, so a query may need to
+track distinct contributions.
 
-The [DataScript comparison](datascript-benchmarks.md#why-a-filter-changes-the-result)
+The [filtered counts benchmark](datascript-benchmarks.md#why-a-filter-changes-the-result)
 shows what changes when you count only employees earning at least
 $100,000 in each department. The two benchmarks use different datasets
 and sampling methods.
@@ -182,8 +170,8 @@ need each intermediate state.
 How much does it cost to remember which fields each person has? For
 32,768 entities with four combinations of fields, Chromium retained
 about **0.64 MiB for the database**, including the integer columns.
-The [directory](storage.md#how-the-directory-stores-fields) uses one
-byte per ID for the codes in a filled page with four field sets. Pages,
+The directory uses one byte per ID for the codes in a filled page
+with four field sets. Pages,
 codebooks, the columns themselves and the rest of the database add to that.
 
 | Fields per entity | Facts | Field sets | EV buffers | Retained | Load | 64 edits | Extra for history |
@@ -258,9 +246,8 @@ scope of each counter.
 ## When to materialise
 
 Use `d/q` for occasional reads. When an application reads the same answer
-on every edit, try [a maintained view](queries.md#compose-views). The
-choice depends on how often you read, how much work a change triggers
-and how long the result needs to live.
+on every edit, try a maintained view. The choice depends on how often you read,
+how much work a change triggers and how long the result needs to live.
 
 In the Node benchmark, one in four people works in Engineering. A salary
 edit moves one engineer across a threshold of 100,000. Each sample
@@ -297,7 +284,7 @@ warmups and 31 samples. Time includes constructing the result set.
 | Scalar JavaScript | 0.308 ms | 0.889 ms | 1.678 ms |
 | WebAssembly SIMD | 0.286 ms | 0.801 ms | 1.133 ms |
 
-[SIMD is opt-in](simd.md). The scan copies values into Wasm memory and
+SIMD is opt-in. The scan copies values into Wasm memory and
 compares four lanes at a time. The benchmark checks that both scans
 return the same IDs. The SIMD row appears only when the module loads.
 All other timings here use the default scalar setting.
@@ -360,8 +347,8 @@ in each build offline in Chromium before printing the sizes.
 
 ## Check the answers
 
-Run `npm run tutorial` to check the [two raises example](views.md) and six
-lessons. Run `npm test` for the library tests and `npm run test:release`
+Run `npm run tutorial` to check the worked examples, including Bob's two
+raises. Run `npm test` for the library tests and `npm run test:release`
 for the advanced ClojureScript build. Both test builds execute the same
 assertions. CI runs all three commands and the
 Chromium interactions in [scripts/browser.mjs](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/browser.mjs).

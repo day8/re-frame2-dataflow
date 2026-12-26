@@ -2,7 +2,7 @@
 
 How can one database hold text, keywords and numbers and still scan
 salaries as a contiguous array of integers? Follow employee 102 through
-three views of the [directory](eav.md). They describe
+three views of the directory. They describe
 the same data. An application supplies the facts once.
 
 ## 1. A row for each employee
@@ -140,7 +140,7 @@ her salary. Bob's salary rules him out before it reads his name.
 Delaying the remaining reads until a row qualifies is called
 [late materialisation](https://www.cs.umd.edu/~abadi/papers/abadiicde2007.pdf#page=3).
 That's a decision about when to fetch fields within one query.
-A [materialised view](queries.md) answers a different question, how
+A materialised view answers a different question, how
 to keep a result up to date across edits.
 
 ### Vectorised processing
@@ -160,7 +160,7 @@ IDs at those positions         [101 103]
 ```
 
 The default JavaScript scan tests one value at a time. With
-[WebAssembly SIMD enabled](simd.md), the same operation can compare four
+WebAssembly SIMD enabled, the same operation can compare four
 32-bit integers at once. Any remaining values use scalar comparisons.
 With just three salaries, all three comparisons are scalar. Try the
 [five-salary example](simd.md#check-the-answer-with-both-settings) to
@@ -308,7 +308,7 @@ DataScript [doesn't retain a full history by default](https://github.com/tonsky/
 
 Dataflow stores the current facts in each database value. The EV tables
 carry no transaction IDs. To see what changed in an edit, inspect
-[`d/with`](values.md). For undo, keep the earlier database value.
+`d/with`. For undo, keep the earlier database value.
 
 ## Layout
 
@@ -425,7 +425,7 @@ has the offset into E. A prefix search must still examine each path. The
 choice is local to a block, so both layouts can coexist in one table.
 If you often look up a single exact value, consider `:index? true`.
 
-In the [directory example](#3-a-pair-of-columns-for-each-attribute),
+In the directory example,
 `d/string-block` returns `:codes nil` for three different names. When
 names repeat, `:codes` is a vector of offsets into `:strings`. This
 diagnostic copies the block containing the requested entity into
@@ -460,7 +460,7 @@ complete copy of the facts in each order.
   Subtract the starting ID from `102` and read `95000` at position 1.
 * **Who earns at least $100,000?** Scan the same value vector and collect
   the IDs at matching positions. The salaries can stay in entity order.
-* **Which facts describe Bob?** The [entity directory](ea.md)
+* **Which facts describe Bob?** The entity directory
   lists his attributes. `d/pull` uses those keys to visit the relevant EV tables.
 
 The trade-off is that finding an exact value can require scanning an
@@ -528,7 +528,7 @@ small maps. The example above on its own would fit in a small map.
 
 The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs) uses pages for
 a bulk `db-with` into an empty database when the input is a
-[sequence of additions](values.md#load-an-initial-batch) and at least half the occupied
+sequence of additions and at least half the occupied
 pages have 32 or more entries. Sparse loads and databases started with
 individual transactions can keep the ordinary persistent map. Both forms
 provide the same lookups. The [memory measurements](measurements.md#directory-and-columns)
@@ -553,8 +553,7 @@ returns a set of tuples with no guaranteed iteration order.
 An equality index can supply a team count from the size of one ID set.
 Returning every member still requires constructing the result tuples.
 A salary range still scans the column because the reverse map has no
-salary ordering. See [when to add a reverse index](reverse-indexes.md)
-for the read times, memory and write costs.
+salary ordering.
 
 ## Updating
 

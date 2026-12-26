@@ -38,8 +38,8 @@ summary. You don't need a server, browser or separate re-frame2 checkout.
 
 ## Start a ClojureScript REPL
 
-After [setup](#run-the-examples), run `npx shadow-cljs node-repl` from
-the repository root. Wait for `ready!`, which can appear after the first
+After `npm ci`, run `npx shadow-cljs node-repl` from the repository root.
+Wait for `ready!`, which can appear after the first
 prompt. If you see `No available JS runtime`, wait for `ready!` and retry.
 
 Paste the ClojureScript blocks from one lesson in order. Text after
@@ -60,13 +60,9 @@ in `:source-paths`. The library needs only ClojureScript at runtime.
 
 | What you need | What to use |
 | --- | --- |
-| An answer for one snapshot | Run [`d/q`](queries.md) directly. |
-| A list that stays current while a panel is open | Register [`live/query`](re-frame2.md) as a subscription handler. |
-| A calculation shared by other queries | Name it with [`d/materialise`](queries.md#compose-views) and read it with `d/view`. |
-
-For re-frame2, [follow two subscribers](re-frame2.md) as they open a shared
-query, receive an update and release it. If you're porting an application,
-start with [the DataScript compatibility guide](datascript.md).
+| An answer for one snapshot | Run `d/q` directly. |
+| A list that stays current while a panel is open | Register `live/query` as a subscription handler. |
+| A calculation shared by other queries | Name it with `d/materialise` and read it with `d/view`. |
 
 ## Look up an operation
 
@@ -77,23 +73,6 @@ start with [the DataScript compatibility guide](datascript.md).
 | Write a Datalog query | [Clauses](queries.md#clause-reference) · [Text searches](queries.md#search-text) · [Aggregates](aggregates.md#aggregate-reference) |
 | Maintain a result | [Compose views](queries.md#compose-views) · [Derive an attribute](queries.md#make-the-answer-an-attribute) · [Remove a view](queries.md#remove-a-view) |
 | Debug a live query | [Inspect a subscription](re-frame2.md#inspect-a-subscription) · [Catch up on missed edits](re-frame2.md#what-happens-if-the-screen-misses-edits) |
-
-## Understand the implementation
-
-* [Storage layout](storage.md#layout) explains compact strings, typed
-  arrays and sharing between snapshots.
-* [Differential dataflow](views.md#how-differential-dataflow-works) follows
-  an edit through a query. [Subscription lifetimes](re-frame2.md) explain
-  how components share a result.
-* [Dataflow vs DataScript](datascript-benchmarks.md) compares queries, writes,
-  pulls and graph updates in Chromium. Explore the results, run the examples
-  or estimate when a maintained view pays off.
-* [When to add a reverse index](reverse-indexes.md) compares reads, writes
-  and memory with the index off and on, from 1,000 to one million entities.
-* [Performance and verification](measurements.md) covers query costs,
-  memory for undo, [browser bundle size](measurements.md#browser-bundle-size)
-  and how to reproduce the measurements.
-
 
 ## Scope
 
@@ -106,4 +85,3 @@ history retention. Large updates and joins can block a browser's main thread.
 Like [DataScript](https://github.com/tonsky/datascript), this library treats
 the database as an immutable value. The test suite uses DataScript to
 cross-check queries that both libraries support.
-See [Coming from DataScript](datascript.md) before porting an application.

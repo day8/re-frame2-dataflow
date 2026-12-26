@@ -1,6 +1,6 @@
 # Using Dataflow with re-frame2
 
-**re-frame2 is optional.** You can [query a database and maintain views](views.md)
+**re-frame2 is optional.** You can query a database and maintain views
 in plain ClojureScript. With re-frame2, you can give a view the same
 lifetime as the components that need it.
 
@@ -9,7 +9,7 @@ application state. A component can stop following it when it leaves the
 screen. Here the derived value is the result of a Datalog query.
 
 If you know `rf/reg-sub`, the change is in the handler. With
-`live/adapter` installed, `live/query` can [update the previous answer](views.md#how-differential-dataflow-works)
+`live/adapter` installed, `live/query` can update the previous answer
 when an employee's salary changes. Your event handler just stores the new
 database value. The subscription owns the work needed to maintain the list.
 Neither component needs to calculate which rows to add or remove.
@@ -22,7 +22,7 @@ Neither component needs to calculate which rows to add or remove.
 
 ## One list, two readers in re-frame2
 
-The [directory query](views.md#2-ask-once-with-datalog) lists engineers
+The directory query lists engineers
 earning at least $100,000. A badge beside the list counts the names.
 Maya already qualifies. Bob earns $95,000 and gets two $10,000 raises.
 
@@ -55,9 +55,7 @@ result of `[::seniors]` and the badge counts its rows.
 
 With the plain-atom adapter, a watch on the subscription receives **one
 notification for two raises**. Subscribing and unsubscribing leave the
-database and undo history untouched. [Follow two readers in a running
-re-frame2 example](#try-it) or see how [different queries can
-share an index](#different-parameters-can-still-share-an-index).
+database and undo history untouched.
 
 ## Try it
 

@@ -10,22 +10,24 @@ hide:
 # re-frame2-dataflow
 
 **re-frame2-dataflow** is a ClojureScript library that provides an immutable,
-in-memory [entity–attribute–value (EAV)](eav.md) database with incrementally maintained
+in-memory entity–attribute–value (EAV) database with incrementally maintained
 Datalog views. Use it on its own in the browser or with re-frame2.
 
 **This is just a prototype.**
 
 ## What's interesting?
 
-* **Columnar EAV for fast [Datalog queries](eav.md#filter-by-salary).**
-  [One pair of vectors per attribute](tour.md) enables vectorised scans with
-  JavaScript typed arrays and optional [WebAssembly SIMD](simd.md).
-* **Shared materialised views.** The library uses ideas from
-  [differential dataflow](views.md) to update query
-  results incrementally. [re-frame2 subscriptions](re-frame2.md)
-  can share a view until the last reader leaves.
-* **Small codebase and bundle.** The [implementation](https://github.com/day8/re-frame2-dataflow/tree/main/src/re_frame2)
-  is about **3,000 lines**. In our [sample app](measurements.md#browser-bundle-size),
-  the database and a one-off query add **22.5 KiB** of gzipped JavaScript.
+* **Fast, columnar EAV and Datalog.** A novel representation of EAV using
+  paired vectors enables efficient, vectorised queries without maintaining
+  multiple covering indexes. It exploits JavaScript typed arrays,
+  compact encodings and optional WebAssembly SIMD.
+* **Incrementally maintained Datalog queries.** Drawing on ideas from
+  differential dataflow, materialised views update as the underlying
+  facts change. Multiple re-frame2 subscriptions can share a view until
+  the last subscriber disappears.
+* **Small implementation and bundle.** Approximately
+  [3,000 lines](https://github.com/day8/re-frame2-dataflow/tree/main/src/re_frame2)
+  of ClojureScript. Adding Dataflow to our sample application costs just
+  22.5 KiB of gzipped JavaScript, or 24.4 KiB with live queries.
 
 </div>

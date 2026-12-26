@@ -25,21 +25,19 @@ each edit can repay the initial work. In this run that took an estimated
 [16 edits and reads](datascript-benchmarks.md#when-a-maintained-view-pays-off).
 Each sample changed one salary from the same starting snapshot.
 
-DataScript was faster at [individual inserts and removals](datascript-benchmarks.md#how-much-does-each-transaction-cost).
-More complex [joins](datascript-benchmarks.md#what-about-joins) can also do
-much more work than a column scan. Try your own data and edits, especially
+DataScript was faster at individual inserts and removals.
+More complex joins can also do much more work than a column scan.
+Try your own data and edits, especially
 if they affect many rows. Queries run synchronously in the browser.
 
 ## Measure what your screen needs
 
-* **A total or a full list?** [Compare three answers to the same salary
-  filter](datascript-benchmarks.md#what-does-a-wider-answer-cost). Building
-  thousands of result rows can dominate the scan.
-* **A lookup or a scan?** [Check when a reverse index helps](reverse-indexes.md)
-  and what it costs to keep it up to date.
-* **A browser app with several readers?** [See how subscriptions share
-  work](measurements.md#sharing-live-indexes) and [what each feature adds
-  to the bundle](measurements.md#browser-bundle-size).
+* **A total or a full list?** Building thousands of result rows can dominate
+  the scan. Measure the answer the screen actually displays.
+* **A lookup or a scan?** Include the cost of building a reverse index and
+  keeping it up to date.
+* **Several readers?** Check how much work subscriptions share and what
+  each feature adds to the browser bundle.
 
 [Explore the recorded results](https://day8.github.io/re-frame2-dataflow/compare/)
 or [run the comparison](datascript-benchmarks.md#run-the-comparison).

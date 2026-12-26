@@ -68,7 +68,7 @@ the writer follows user 1 back?
 ```
 
 A path must have at least one link. Now `1 → 3 → 4 → 1` brings user 1 back
-to the start. If you only want other people, use a [query](queries.md)
+to the start. If you only want other people, use a query
 that excludes the starting ID. Pass user 1 as the `?start` input.
 
 ```clojure

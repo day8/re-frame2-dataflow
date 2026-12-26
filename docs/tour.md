@@ -1,7 +1,7 @@
 # EV per A
 
-The [EAV and Datalog example](eav.md) describes a directory in terms of
-facts. The query says which employees qualify. How can the browser find
+The EAV and Datalog example describes a directory in terms of facts.
+The query says which employees qualify. How can the browser find
 them quickly without building an employee record for every person?
 
 Dataflow groups facts by attribute. A dictionary maps each attribute
@@ -68,7 +68,7 @@ separate office example to illustrate how repeated strings fit in.
 * **Calculate IDs from positions.** The dashed outlines mark computed IDs.
   Consecutive IDs need only a starting ID. Bob's salary is at position
   `102 − 101 = 1`, the second slot. Blocks with gaps store
-  [offsets](storage.md#how-the-block-stores-e).
+  offsets.
 * **Pack integers together.** The schema declares salaries as integers.
   The three values sit side by side in a JavaScript `Int32Array`,
   four bytes each. A salary scan can read those 12 bytes without
@@ -77,7 +77,7 @@ separate office example to illustrate how repeated strings fit in.
   dictionary mapping codes to strings. Look up `"Sydney"` once and
   scan `[0 0 1]` for code `0`. Three bytes of codes identify two
   employees. With three distinct names, the name block
-  [needs no code array](storage.md#two-kinds-of-string-column).
+  needs no code array.
 
 ## Which names reach the screen?
 
@@ -98,12 +98,12 @@ How much work does the query need to do? It depends on what we ask for.
 * **IDs only.** Intersect the two lists of matching IDs. Only `101`
   appears in both. We match by ID because an employee can have a
   different position in each table.
-* **IDs and names.** The [directory query](views.md#2-ask-once-with-datalog)
-  starts with the two engineers. It tests their salaries and reads
-  just one name, **Maya**. Waiting until a row qualifies to fetch its
-  output fields is called [late materialisation](storage.md#how-the-query-reads-the-columns).
+* **IDs and names.** The directory query starts with the two engineers.
+  It tests their salaries and reads just one name, **Maya**. Waiting
+  until a row qualifies to fetch its output fields is called late
+  materialisation.
 * **A headcount.** When both blocks cover the same consecutive IDs,
-  Dataflow can [combine the two tests and count matches](storage.md#what-if-we-only-need-a-count)
+  Dataflow can combine the two tests and count matches
   in one pass, without building an intermediate list of IDs.
 
 ## What does vectorisation buy us?
@@ -113,7 +113,6 @@ side by side in a typed array, the same comparison can test several at
 once. The optional WebAssembly implementation compares four 32-bit
 integers per instruction. It still needs to get the numbers into
 WebAssembly memory, so short scans can be quicker in JavaScript.
-[Try both paths and check the answers](simd.md).
 
 For a sense of scale, the 65,536 salaries in a 32-bit integer column
 occupy **256 KiB** of value buffers. That figure covers just the amounts.
@@ -128,9 +127,9 @@ other columns and constructing a result set involve different work.
 ## How does a pull put Bob's row back together?
 
 So far we've started with an attribute and read its column. What if we
-start with an entity ID? The [EA directory](ea.md) tells a pull which
-attributes Bob has. A [reverse index](indexes.md) starts with a value
+start with an entity ID? The EA directory tells a pull which
+attributes Bob has. A reverse index starts with a value
 and finds the employees who share it.
 
-Together these structures let us answer [all three index questions](#why-keep-facts-in-several-orders)
+Together these structures let us answer all three index questions
 without maintaining a full copy of every fact in each order.
