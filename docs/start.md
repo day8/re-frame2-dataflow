@@ -1,9 +1,11 @@
-# re-frame2-dataflow documentation
+# Get started
 
-Start with the [employee directory](../README.md#how-it-works) to see how
+Start with the [employee directory](tour.md) to see how
 the database stores facts in columns and keeps a query up to date.
 You can [run the examples](#run-the-examples), [explore the browser
-playground](playground.md) or [choose a query API](#use-it-in-an-application).
+playground](playground.md) or [choose a query API](#choose-a-query-api).
+
+**This library is a prototype.** The API is experimental.
 
 ## Run the examples
 
@@ -17,7 +19,7 @@ npm ci
 ```
 
 From the repository root, run `npm run tutorial`. It checks the
-[two raises](../README.md#give-bob-two-raises) example and all six
+[two raises](views.md#give-bob-two-raises) example and all six
 [lessons](#learn-by-doing). It prints each result beside its source
 location and ends with a `PASS` summary. You don't need a server,
 browser or separate re-frame2 checkout.
@@ -47,7 +49,17 @@ any order. Enter `:repl/quit` to exit and start a fresh REPL for each lesson.
 6. [Look inside the columns](storage.md). Follow three employee rows
    through nine logical facts into typed arrays and check their sizes.
 
-## Use it in an application
+## Add Dataflow to a project
+
+With a sibling checkout, add the following entry to a tools.deps project.
+For a standalone shadow-cljs project, include `"../re-frame2-dataflow/src"`
+in `:source-paths`. The library needs only ClojureScript at runtime.
+
+```edn
+{:deps {day8/re-frame2-dataflow {:local/root "../re-frame2-dataflow"}}}
+```
+
+## Choose a query API
 
 | What you need | What to use |
 | --- | --- |
@@ -55,7 +67,6 @@ any order. Enter `:repl/quit` to exit and start a fresh REPL for each lesson.
 | A list that stays current while a panel is open | Register [`live/query`](re-frame2.md) as a subscription handler. |
 | A calculation shared by other queries | Name it with [`d/materialise`](queries.md#compose-views) and read it with `d/view`. |
 
-For a standalone application, [add the library to your project](../README.md#use-it-in-a-project).
 For re-frame2, [follow two subscribers](re-frame2.md) as they open a shared
 query, receive an update and release it. If you're porting an application,
 start with [the DataScript compatibility guide](datascript.md).
@@ -84,3 +95,17 @@ start with [the DataScript compatibility guide](datascript.md).
 * [Performance and verification](measurements.md) covers query costs,
   memory for undo, [browser bundle size](measurements.md#browser-bundle-size)
   and how to reproduce the measurements.
+
+
+## Scope
+
+The current API is experimental. It implements a Datalog subset with explicit
+IDs and attribute types. Queries return sets of tuples. Recursion is limited
+to transitive closure. Execution is synchronous in one JavaScript realm.
+The database has no server, background thread, persistent log or automatic
+history retention. Large updates and joins can block a browser's main thread.
+
+Like [DataScript](https://github.com/tonsky/datascript), this library treats
+the database as an immutable value. The test suite uses DataScript to
+cross-check queries that both libraries support.
+See [Coming from DataScript](datascript.md) before porting an application.

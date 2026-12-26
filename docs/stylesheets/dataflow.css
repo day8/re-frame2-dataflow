@@ -1,0 +1,49 @@
+:root {
+  --md-text-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --md-code-font: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #184ad0;
+  --md-accent-fg-color: #065c49;
+  --md-typeset-a-color: #184ad0;
+  --md-default-fg-color: #152b40;
+  --md-default-fg-color--light: #384e63;
+  --df-soft: #f1f6ff;
+  --df-good: #006447;
+}
+[data-md-color-scheme="slate"] {
+  --md-typeset-a-color: #96b9ff;
+  --md-accent-fg-color: #85e4c4;
+  --df-soft: #1e2c45;
+  --df-good: #85e4c4;
+}
+.md-typeset h1, .md-typeset h2 { color: var(--md-default-fg-color); font-weight: 700; letter-spacing: -.035em; }
+.md-typeset :is(h3,h4) { letter-spacing: -.02em; }
+.md-typeset img[src$=".svg"] { display: block; margin: 1.4em auto; height: auto; }
+.md-typeset p, .md-typeset li { text-wrap: pretty; }
+.md-typeset .df-home { max-width: 59rem; margin: 0 auto; }
+.md-typeset .df-hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 3.5rem; align-items: center; margin: 1.5rem 0 3rem; }
+.md-typeset .df-label { color: var(--df-good); font-weight: 700; font-size: .66rem; letter-spacing: .115em; text-transform: uppercase; }
+.md-typeset .df-intro h1 { font-size: clamp(2.2rem, 4.6vw, 3.45rem); line-height: 1.03; letter-spacing: -.056em; max-width: 11ch; margin: .24em 0 .42em; }
+.md-typeset .df-intro p { font-size: .95rem; max-width: 45ch; }
+.md-typeset .df-intro .md-button { margin: .5em .25em 0 0; padding: .7em 1em; border-radius: .4rem; font-size: .8rem; }
+.md-typeset .df-example { background: var(--df-soft); padding: 1rem 1.6rem; border-radius: 1rem; }
+.md-typeset .df-example h2 { font-size: 1.14rem; margin-top: .7rem; line-height: 1.3; }
+.md-typeset .df-example table:not([class]) { display: table; width: 100%; font-size: .8rem; background: transparent; border: none; box-shadow: none; font-variant-numeric: tabular-nums; }
+.md-typeset .df-example :is(.md-typeset__table,.md-typeset__scrollwrap) { display: block; margin: 0; padding: 0; }
+.md-typeset .df-example table:not([class]) :is(td,th) { padding: .45em 0; }
+.md-typeset .df-example td:last-child { color: var(--df-good); font-weight: 650; }
+.md-typeset .df-example p:last-child { font-weight: 600; font-size: .76rem; }
+.md-typeset .df-links ul { list-style: none; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); column-gap: 2rem; row-gap: .6rem; margin: 0; padding: 0; }
+.md-typeset .df-links ul li { padding: .85rem 0; border-top: 1px solid var(--md-default-fg-color--lighter); margin: 0; font-size: .8rem; }
+.md-typeset .df-links a { display: block; margin-bottom: .35rem; font-size: .92rem; }
+.md-typeset .df-home .headerlink { display: none; }
+@media (max-width: 52rem) {
+  .md-typeset .df-hero { grid-template-columns: 1fr; gap: 1rem; margin: 0 0 1.75rem; }
+  .md-typeset .df-links ul { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .md-typeset .df-example { padding: .6rem 1rem; }
+}
+@media (max-width: 32rem) {
+  .md-typeset .df-links ul { grid-template-columns: 1fr; row-gap: 0; }
+  .md-typeset .df-intro .md-button { font-size: .75rem; padding: .65em .8em; }
+}

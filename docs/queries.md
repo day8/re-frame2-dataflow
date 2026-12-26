@@ -2,7 +2,7 @@
 
 Build a list of engineers above a salary threshold. By the end you will
 have two linked views and a way to tell which parts of a change reached
-the screen. Start in a [fresh ClojureScript REPL](README.md#start-a-clojurescript-repl).
+the screen. Start in a [fresh ClojureScript REPL](start.md#start-a-clojurescript-repl).
 This lesson supplies its own data.
 
 ## Read the query from top to bottom

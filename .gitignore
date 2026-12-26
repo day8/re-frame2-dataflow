@@ -1,4 +1,5 @@
 /.shadow-cljs/
+/.cache/
 /bench/datascript/.shadow-cljs/
 /.cpcache/
 /.clj-kondo/.cache/

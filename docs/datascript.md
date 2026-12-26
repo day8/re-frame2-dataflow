@@ -88,7 +88,7 @@ for this library's own format. A saved DataScript database is a different format
 
 ## What we actually check
 
-The [reference test](../test/re_frame2/dataflow/datascript_test.cljs) uses
+The [reference test](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/datascript_test.cljs) uses
 DataScript 1.8.1 from npm, translating keyword attributes to the JavaScript
 API's strings. For each of 65 database states it compares six results from
 DataScript with both a fresh query and a maintained view. The cases cover
@@ -98,7 +98,7 @@ differences for selected pulls, references, missing IDs and undeclared
 attributes. Run `npm test` to repeat them.
 
 Run `npm run test:datascript` to check the native ClojureScript APIs
-in Chromium. The [browser suite](../bench/datascript/src/comparison/verify.cljs)
+in Chromium. The [browser suite](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/verify.cljs)
 compares both libraries with explicit answers for 12 small cases and
 exercises a snapshot regression adapted from DataScript issue 373.
 The latter checks Dataflow's original 4,096 indexed values after changes

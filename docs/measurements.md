@@ -18,7 +18,7 @@ query active across many edits. Those two workloads pay for different things.
 ## Run the benchmarks
 
 Start at the repository root with Node and a JDK as described in
-[setup](README.md#run-the-examples).
+[setup](start.md#run-the-examples).
 
 ```sh
 npm ci
@@ -30,9 +30,9 @@ npm run bench
 node out/bench.js 16384
 ```
 
-The browser command builds and runs the [Chromium benchmark](../bench/perf.cljs).
+The browser command builds and runs the [Chromium benchmark](https://github.com/day8/re-frame2-dataflow/blob/main/bench/perf.cljs).
 The next command checks fresh counts and page reads in that build.
-`npm run bench` compiles the [Node benchmark](../bench/bench.cljs) and
+`npm run bench` compiles the [Node benchmark](https://github.com/day8/re-frame2-dataflow/blob/main/bench/bench.cljs) and
 runs it with 4,096 people. The last command runs it with 16,384.
 For the [DataScript comparison](datascript-benchmarks.md), run
 `npm run bench:datascript`. It checks the complete answers from both
@@ -59,7 +59,7 @@ compilation and garbage collection.
 
 ## Counts and page reads
 
-The [consumer fixture](../bench/perf.cljs) creates 65,536 employees, 16 team
+The [consumer fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/perf.cljs) creates 65,536 employees, 16 team
 labels and 64 departments. Each employee has one department reference.
 A fresh query includes compilation and result construction. The salary
 test is at least 110,000. Every run checks the returned counts or records.
@@ -200,15 +200,15 @@ Adding 4,096 widely spaced IDs to the first case retained about 440 KiB
 more. The cost of sparse extensions differs from the cost of loading a
 sparse database from scratch.
 
-The [storage fixture](../bench/compact.cljs) changes one field on each of
+The [storage fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/compact.cljs) changes one field on each of
 64 entities in 64 separate transactions. It keeps the parent and all 64
 children for the history measurement. Every initial pull is checked. The
 fixture checks the edited entities in old and new versions and compares
 the final snapshot with one batch. It also measures that batch, changes
 to nearby IDs and a mix of additions and value replacements separately.
 
-Run `npm run bench:storage`. The [runner](../scripts/bench-storage.mjs)
-uses three fresh pages per case. The [recorded page results](../bench/directory-d17a1c8.csv)
+Run `npm run bench:storage`. The [runner](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/bench-storage.mjs)
+uses three fresh pages per case. The [recorded page results](https://github.com/day8/re-frame2-dataflow/blob/main/bench/directory-d17a1c8.csv)
 use headless Chromium 147.0.7727.15 on Windows, 26 December 2026.
 Each edit timing is the median of 11 samples after three warmups, then
 the median across pages. Load time is the median of three loads. After
@@ -305,7 +305,7 @@ All other timings here use the default scalar setting.
 ## Sharing live indexes
 
 With the [re-frame2 integration setup](re-frame2.md#try-it), run
-`npm run bench:subscriptions`. The [benchmark](../integration/src/example/fanout.cljs)
+`npm run bench:subscriptions`. The [benchmark](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/fanout.cljs)
 loads 4,096 people across eight teams. Each subscription asks for the
 IDs of people on a different team. A transaction moves 128 people, then
 the application reads every active subscription.
@@ -331,7 +331,7 @@ All teams still have 512 people, so the check verifies the actual IDs.
 
 ## Browser bundle size
 
-In this [small re-frame2 app](../integration/src/size), the database
+In this [small re-frame2 app](https://github.com/day8/re-frame2-dataflow/tree/main/integration/src/size), the database
 and a fresh query add **22,989 bytes gzipped** to a plain app using maps.
 The database with a live query adds **24,965 bytes gzipped**.
 
@@ -355,33 +355,33 @@ Dataflow `d17a1c8` and the pinned re-frame2 revision in the integration setup.
 
 Follow the [integration setup](re-frame2.md#try-it), then run
 `npx playwright install chromium` and `npm run size`. The
-[check](../scripts/size.mjs) verifies the initial render and four edits
+[check](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/size.mjs) verifies the initial render and four edits
 in each build offline in Chromium before printing the sizes.
 
 ## Check the answers
 
-Run `npm run tutorial` to check the examples in the README and six
+Run `npm run tutorial` to check the [two raises example](views.md) and six
 lessons. Run `npm test` for the library tests and `npm run test:release`
 for the advanced ClojureScript build. Both test builds execute the same
 assertions. CI runs all three commands and the
-Chromium interactions in [scripts/browser.mjs](../scripts/browser.mjs).
+Chromium interactions in [scripts/browser.mjs](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/browser.mjs).
 
 The checks use several different sources of evidence.
 
-* [Generated histories](../test/re_frame2/dataflow/properties_test.cljs)
+* [Generated histories](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/properties_test.cljs)
   maintain an independent model of ordinary entity maps. Each branch checks
   the facts, results, signed differences, retained parent and identity reuse.
-* [DataScript comparisons](../test/re_frame2/dataflow/datascript_test.cljs)
+* [DataScript comparisons](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/datascript_test.cljs)
   evaluate six queries against the published JavaScript package across 65
   snapshots. These check the common subset, including joins and aggregates.
   CI also runs `npm run test:datascript` for the [native ClojureScript
   comparison](datascript.md#what-we-actually-check) in Chromium.
-* [Graph tests](../test/re_frame2/dataflow/closure_test.cljs) compare against
+* [Graph tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/closure_test.cljs) compare against
   fresh breadth-first searches. They include a cycle that loses its only
   incoming edge and paths with alternative witnesses.
-* [Aggregation tests](../test/re_frame2/dataflow/project_test.cljs) compare
+* [Aggregation tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/project_test.cljs) compare
   incremental and full group results across every transition of a small set.
-* [The browser check](../scripts/browser.mjs) exercises edits, cancellation,
+* [The browser check](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/browser.mjs) exercises edits, cancellation,
   branches, undo and reset at two viewport widths using the actual release
   bundle.
 

@@ -7,7 +7,7 @@ inside the scan.
 
 ## Check the answer with both settings
 
-Start in a [fresh ClojureScript REPL](README.md#start-a-clojurescript-repl). Predict
+Start in a [fresh ClojureScript REPL](start.md#start-a-clojurescript-repl). Predict
 which IDs survive an inclusive threshold of 100. The fifth value lets
 you check the tail after a group of four.
 
@@ -81,7 +81,7 @@ the result rows.
 
 ## Rebuilding the embedded bytes
 
-The committed module is generated from [select.c](../wasm/select.c).
+The committed module is generated from [select.c](https://github.com/day8/re-frame2-dataflow/blob/main/wasm/select.c).
 Normal development and tests only need the checked-in ClojureScript.
 To regenerate, use Node 18 or newer and Clang with a matching WebAssembly
 linker on PATH. The current bytes were generated with Clang and LLD
@@ -96,7 +96,7 @@ The script runs `clang-23` by default. Set `CLANG` to the compiler executable
 to use another installation. The check compares the generated source to
 the committed file. Different toolchains can emit different bytecode.
 
-[The tests](../test/re_frame2/dataflow/simd_test.cljs) compare both paths
+[The tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/simd_test.cljs) compare both paths
 against elementwise predicates and cover subarrays, signed limits, tails,
 chunk boundaries and retained results. The Node suite requires the Wasm
 backend to load so a fallback cannot silently replace the SIMD checks.

@@ -11,13 +11,14 @@ bulk loads in this run. DataScript handled individual inserts and removals
 faster.** The biggest differences came from how much of the answer the
 caller needed and whether it could reuse work from a previous query.
 
+[Explore all results](https://day8.github.io/re-frame2-dataflow/compare/) ·
 [Download the interactive comparison](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/comparison.html) ·
 [Download the page medians (CSV)](https://github.com/day8/re-frame2-dataflow/raw/refs/heads/main/bench/datascript/results.csv) ·
 [Compatibility and migration](datascript.md)
 
-Open the downloaded HTML in a browser, even offline. Choose a workload and
+Use the explorer online or download the HTML to open offline. Choose a workload and
 size, search by operation or show just the cases where DataScript was
-quicker. The [HTML file](../bench/datascript/comparison.html) includes all
+quicker. The [HTML file](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/comparison.html) includes all
 sizes, block-size controls and measurements unique to Dataflow.
 
 <!-- results:overview -->
@@ -65,7 +66,7 @@ The last row supplies the same threshold through `:in`.
 
 ### Filtering and projecting several fields
 
-The [people fixture](../bench/datascript/src/comparison/fixtures.cljs)
+The [people fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/fixtures.cljs)
 gives each person a name, surname, age, sex, salary and zero or more aliases.
 Every row below runs a fresh query on that 20,000-person database.
 
@@ -140,8 +141,8 @@ gets a raise from $67,919 to $110,000, so the list grows by one.
 ### The code behind the raise
 
 Run these blocks in order with both libraries available. The
-[benchmark build](../bench/datascript/shadow-cljs.edn) supplies the two
-ClojureScript namespaces. The [runnable fixture](../bench/datascript/src/comparison/browser.cljs)
+[benchmark build](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/shadow-cljs.edn) supplies the two
+ClojureScript namespaces. The [runnable fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/browser.cljs)
 uses the same inputs.
 
 ```clojure
@@ -215,7 +216,7 @@ They show how the number of groups affects the work of building a result.
 
 ## How much does each transaction cost?
 
-The [write fixture](../bench/datascript/src/comparison/workloads.cljs)
+The [write fixture](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/workloads.cljs)
 adds five facts per person, in a fixed order. Each of the first four rows
 builds the same database of 1,024 people. Each of the last three starts
 with that database and removes every odd ID. Times cover **all transactions
@@ -352,7 +353,7 @@ an edge with many ancestors could change the balance substantially.
 
 ## Run the comparison
 
-Install [Node and a JDK](README.md#run-the-examples). From the repository
+Install [Node and a JDK](start.md#run-the-examples). From the repository
 root, run the following commands. The first compilation fetches DataScript.
 
 ```sh
@@ -369,7 +370,7 @@ use `npm run bench:datascript -- --suite people`. The other choices are
 `shadow-cljs` is missing in the benchmark subdirectory, the command uses
 the installation in the repository root.
 
-The [runner](../bench/datascript/run.mjs) saves samples and work counters
+The [runner](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/run.mjs) saves samples and work counters
 as JSON under `out/datascript/`. It writes page medians to `all.csv` or
 the selected suite's CSV. Repeat runs replace those local outputs.
 
@@ -392,8 +393,8 @@ with the spread of page medians and repeat close results.
 
 To record a new comparison, start with committed library and benchmark
 sources and run `npm run bench:datascript -- --record`. This runs every
-suite and updates the [CSV](../bench/datascript/results.csv),
-[run details](../bench/datascript/results.json), tables and interactive
+suite and updates the [CSV](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/results.csv),
+[run details](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/results.json), tables and interactive
 file together. Review the interpretation of the results before committing.
 The command makes local edits and leaves publication to the maintainer.
 
@@ -414,13 +415,13 @@ Windows · Intel Core Ultra 9 275HX · Node v26.13.0 · headless Chromium 147.0.
 * Both libraries run in the same optimised ClojureScript build. Optional
   WebAssembly SIMD was off. The [Node benchmark](measurements.md#when-to-materialise)
   uses DataScript's JavaScript API separately.
-* The [timing loop](../bench/datascript/src/comparison/timing.cljs)
+* The [timing loop](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/timing.cljs)
   alternates which library runs first. Short calls run in batches. Each
   size uses three fresh pages. Each page uses five warmups and 21 samples,
   or two warmups and seven samples for employee loads, writes, three-field
   view builds and graphs. The tables use the median of the three page
   medians. Ratios use those times before display rounding.
-* The [workloads](../bench/datascript/src/comparison/workloads.cljs)
+* The [workloads](https://github.com/day8/re-frame2-dataflow/blob/main/bench/datascript/src/comparison/workloads.cljs)
   adapt [DataScript's own benchmarks](https://github.com/tonsky/datascript/blob/1.8.1/bench/datascript/bench/datascript.cljc).
   Explicit positive IDs identify the same people across transactions.
   The page pulls and block-size controls are specific to this comparison.
