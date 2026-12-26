@@ -18,9 +18,10 @@ Datalog. And maybe I'm the first to combine it in a browser with some of
 the techniques used in modern analytical databases.
 
 Dataflow scans small [morsels](https://db.in.tum.de/~leis/papers/morsels.pdf) of data (the default block size is 512 rows).
-It can work directly on compressed data, comparing dictionary codes
-without unpacking the strings. And, with WebAssembly SIMD enabled, it
-can compare four integer values at once.
+It can work directly on [compressed data](https://www.cs.umd.edu/~abadi/papers/abadisigmod06.pdf#page=5),
+comparing dictionary codes without unpacking the strings. And, with WebAssembly
+[SIMD](https://www.cs.columbia.edu/~kar/pubsk/simd.pdf#page=3) enabled, it can
+compare four integer values at once.
 
 ## 1985 — One table per attribute
 
