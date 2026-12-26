@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 960 628" width="960" height="628" role="img" aria-labelledby="title description">
+  <title id="title">Two raises for Bob, one change to the list of engineers earning at least $100,000</title>
+  <desc id="description">Bob is engineer 102. A weight of minus one removes a fact and plus one adds a fact.
+    The first raise removes $95,000 and adds $105,000. Only $105,000 passes the salary test.
+    The net change for ID 102 is plus one, so the view looks up Bob’s name and adds him alongside Maya.
+    The second raise removes $105,000 and adds $115,000. Both salaries pass. After discarding salary,
+    minus one and plus one for the same ID cancel. No name lookup is needed and the list stays unchanged.</desc>
+  <style>
+    text { font: 18px Arial, Helvetica, sans-serif; fill: #152b40 }
+    .title { font-size: 23px; font-weight: 700; letter-spacing: -.45px }
+    .note { fill: #475d71 }
+    .caption { font-size: 16px; font-weight: 600; fill: #42586d }
+    .code { font: 18px "SFMono-Regular", Consolas, "Liberation Mono", monospace }
+    .key { font-weight: 700; fill: #214ab8 }
+    .add { font-weight: 700; fill: #005f48 }
+    .remove { font-weight: 700; fill: #993f26 }
+    .step { font-size: 17px; font-weight: 700; fill: white; text-anchor: middle }
+    .centre { text-anchor: middle }
+    .frame { stroke: #c7d3df; stroke-width: 1.2; fill: white }
+    .rule { stroke: #d6dfe8; fill: none }
+    .trace { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+    .in { stroke: #008060 }
+    .out { stroke: #b75a39 }
+  </style>
+  <defs>
+    <!-- Only the small square is a weight. The value next to it is always positive. -->
+    <g id="retract">
+      <rect width="150" height="50" rx="10" class="frame"/>
+      <rect x="8" y="8" width="37" height="34" rx="6" fill="#ffeadf"/>
+      <text x="26" y="31" class="code centre remove">−1</text>
+    </g>
+    <g id="insert">
+      <rect width="150" height="50" rx="10" class="frame"/>
+      <rect x="8" y="8" width="37" height="34" rx="6" fill="#d4f5e7"/>
+      <text x="26" y="31" class="code centre add">+1</text>
+    </g>
+    <g id="passes">
+      <path class="trace" d="M0 0V56M0 92V130M-6 124L0 130 6 124"/>
+      <text y="80" class="caption centre" stroke="none">Passes</text>
+    </g>
+    <g id="answer">
+      <rect width="312" height="92" rx="12" class="frame"/>
+      <path class="rule" d="M0 46H312"/>
+      <text x="20" y="30" class="code">[101 "Maya"]</text>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="958" height="626" rx="20" fill="#f7f9fc" stroke="#d6dfe8"/>
+  <path class="rule" d="M30 88H930M600 23V601"/>
+
+  <text x="30" y="41" class="title">Bob · ID 102</text>
+  <text x="30" y="68" class="note">Engineering</text>
+  <g class="centre">
+    <text x="426" y="41" class="title">First raise</text>
+    <text x="426" y="68" class="code key">db0 → db1</text>
+    <text x="774" y="41" class="title">Second raise</text>
+    <text x="774" y="68" class="code key">db1 → db2</text>
+  </g>
+
+  <!-- Each transaction changes the weight of two distinct salary facts. -->
+  <circle cx="46" cy="136" r="16" fill="#193550"/>
+  <text x="46" y="142" class="step">1</text>
+  <text x="74" y="144" class="title">Edit the facts</text>
+  <text x="30" y="173" class="note"><tspan class="code remove">−1</tspan> removes the old fact.</text>
+  <text x="30" y="198" class="note"><tspan class="code add">+1</tspan> adds the new one.</text>
+  <g transform="translate(0 112)">
+    <use xlink:href="#retract" x="270"/>
+    <use xlink:href="#insert" x="432"/>
+    <use xlink:href="#retract" x="618"/>
+    <use xlink:href="#insert" x="780"/>
+    <text y="31" class="code centre"><tspan x="367">$95,000</tspan><tspan x="529">$105,000</tspan><tspan x="715">$105,000</tspan><tspan x="877">$115,000</tspan></text>
+  </g>
+
+  <!-- An old qualifying salary passes through the predicate with its negative weight. -->
+  <circle cx="46" cy="236" r="16" fill="#193550"/>
+  <text x="46" y="242" class="step">2</text>
+  <text x="74" y="244" class="title">Test each salary</text>
+  <text x="30" y="273" class="note">At least <tspan class="code">$100,000</tspan>?</text>
+  <path class="trace" stroke="#8093a5" d="M345 163V214M335 214H355"/>
+  <text x="345" y="242" class="caption centre">Stops here</text>
+  <g transform="translate(0 162)">
+    <use xlink:href="#passes" x="507" stroke="#008060"/>
+    <use xlink:href="#passes" x="693" stroke="#b75a39"/>
+    <use xlink:href="#passes" x="855" stroke="#008060"/>
+  </g>
+
+  <!-- The projection onto ID allows opposite changes to cancel. -->
+  <circle cx="46" cy="324" r="16" fill="#193550"/>
+  <text x="46" y="330" class="step">3</text>
+  <text x="74" y="332" class="title">Keep just the ID</text>
+  <text x="30" y="361" class="note">Combine the changes</text>
+  <text x="30" y="385" class="note">for the same employee.</text>
+  <g transform="translate(0 300)">
+    <use xlink:href="#insert" x="432"/>
+    <use xlink:href="#retract" x="618"/>
+    <use xlink:href="#insert" x="780"/>
+    <text y="31" class="code centre"><tspan x="529">ID 102</tspan><tspan x="715">ID 102</tspan><tspan x="877">ID 102</tspan></text>
+  </g>
+  <path class="trace in" d="M507 351V355C507 381 426 360 426 391M420 385L426 391 432 385"/>
+  <path class="trace out" d="M693 351V355C693 381 774 360 774 391"/>
+  <path class="trace in" d="M855 351V355C855 381 774 360 774 391"/>
+  <path class="trace" stroke="#475d71" d="M768 385L774 391 780 385"/>
+  <rect x="311" y="400" width="230" height="44" rx="10" fill="#d4f5e7"/>
+  <text x="426" y="429" class="code centre add">Net change +1</text>
+  <rect x="659" y="400" width="230" height="44" rx="10" fill="#e7eeff"/>
+  <text x="774" y="429" class="code centre key">−1 + 1 = 0</text>
+
+  <!-- Below, both results have the same members. Only the first report adds a row. -->
+  <circle cx="46" cy="485" r="16" fill="#193550"/>
+  <text x="46" y="491" class="step">4</text>
+  <text x="74" y="493" class="title">Update the view</text>
+  <text x="30" y="523" class="note">Only a nonzero change</text>
+  <text x="30" y="547" class="note">reaches the name lookup.</text>
+  <text x="426" y="489" class="centre add">Look up 102 and add Bob.</text>
+  <text x="774" y="489" class="centre key">Changes cancel. Skip lookup.</text>
+  <g transform="translate(270 508)">
+    <use xlink:href="#answer"/>
+    <path fill="#d4f5e7" d="M1 46H311V80Q311 91 300 91H12Q1 91 1 80Z"/>
+    <text x="20" y="76" class="code add">[102 "Bob"]</text>
+    <text x="292" y="75" text-anchor="end" class="caption add">Added</text>
+  </g>
+  <g transform="translate(618 508)">
+    <use xlink:href="#answer"/>
+    <text x="20" y="76" class="code">[102 "Bob"]</text>
+    <text x="292" y="75" text-anchor="end" class="caption">Unchanged</text>
+  </g>
+</svg>
