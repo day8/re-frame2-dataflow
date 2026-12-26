@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="#009c82">
+  <title>re-frame2-dataflow</title>
+  <desc>A keyword colon followed by two parallel vectors for entity IDs and values.</desc>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      svg { fill: #51e5c1 }
+      path { stroke: #e9f2ff }
+    }
+  </style>
+  <circle cx="2" cy="5" r="2"/>
+  <circle cx="2" cy="11" r="2"/>
+  <path d="M8 5H14M8 11H14" stroke="#214ee3" stroke-width="4" stroke-linecap="round"/>
+</svg>
