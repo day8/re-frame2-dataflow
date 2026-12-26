@@ -29,51 +29,57 @@ incrementally maintained Datalog views.
 
 ## How it works
 
-Imagine you're building an employee directory. One panel in your UI lists
-the IDs and names of **engineers earning at least $100,000**. The list
-needs to stay current when someone changes departments or gets a raise.
+Imagine a directory that lists **engineers earning at least $100,000**.
+Bob is an engineer earning $95,000. What does the database need to read
+to decide whether to show his name?
 
-Take Bob, an engineer earning $95,000. In a conventional table, his
-details occupy one row. In the logical EAV model, that row describes
-three facts.
+### One EV table per attribute
 
-```edn
-[102 :name   "Bob"]
-[102 :dept   :engineering]
-[102 :salary 95000]
-```
+Follow Bob's row in green. His name, department and salary give us
+three facts. Read `[102 :salary 95000]` as “employee **102** has a
+**salary** of **$95,000**”. That's entity, attribute and value, or **EAV**.
 
-The value column mixes strings, keywords and numbers. How can we scan
-salaries as packed integers? The implementation rests on three ideas.
+![Three employees have nine facts. Bob's three facts share ID 102. Grouping by attribute puts his name, department and salary in separate tables, each paired with 102.](docs/row-to-columns.svg)
 
-1. **An EV per A.** Each attribute (A) is the key to its own two-column
-   table. Once we select `:salary`, all we need to store for each fact
-   is an entity ID (E) and a value (V).
-2. **Two parallel vectors.** Each position pairs an ID with its value.
-   For consecutive IDs the block needs only the first ID. Otherwise it
-   stores compact offsets. Salaries go straight into a JavaScript
-   `Int32Array`. Repeated strings use compact dictionary codes.
-3. **Vectorised processing.** A query can apply the salary test to a whole
-   block without reconstructing employee records. The default scan uses
-   JavaScript. On longer vectors, [optional WebAssembly SIMD](docs/simd.md)
-   can compare four 32-bit integers at once.
+**The attribute is the key to a two-column table.** In the `:salary`
+table, every fact has the same attribute. We only need two parallel
+vectors, one for entity IDs (**E**) and one for values (**V**).
+Our schema declares salaries as integers, so the database can pack
+them into a JavaScript `Int32Array`.
 
-Add Maya and Nora to the directory and we have **three employees, nine
-facts and three EV tables**. Follow Bob, employee 102, in green.
+### What actually takes up space?
 
-![One row per employee becomes three facts per employee. Each attribute selects a pair of columns. Bob's ID 102 pairs with "Bob", department code 0 and salary 95000.](docs/columnar-eav.svg)
+Each table is split into blocks ordered by entity ID. Within a block,
+the same position in E and V gives us the two halves of a fact.
+Let's look inside the salary block and add an office for each employee
+to see what happens when a string repeats.
 
-The IDs start at `101` and have no gaps. Bob's ID, `102`, gives us
-position `102 − 101 = 1`, the second element of each value vector.
-His salary is `95000` and his department code is `0`, meaning
-`:engineering` in this block.
+![Consecutive IDs start at 101, so Bob's ID 102 places his salary 95000 in slot 1. The office block stores Sydney and Perth once and uses the codes 0, 0, 1.](docs/inside-a-block.svg)
 
-The same vectors also answer a question about the whole directory.
-Applying `>= 100000` to `[120000 95000 105000]` selects the first and
-third positions, giving us IDs `101` and `103`. The Engineering filter
-gives us `101` and `102`. Only `101` appears in both results, so we
-look up just one name, Maya.
-[Follow the query through storage](docs/storage.md#how-the-query-reads-the-columns).
+* **IDs.** The dashed outlines mark IDs we can calculate. With consecutive
+  IDs we store only the first one. Bob's salary is at position `102 − 101 = 1`,
+  the second slot. Blocks with gaps store [offsets](docs/storage.md#how-the-block-stores-e).
+* **Strings.** The office block stores `"Sydney"` once in a dictionary.
+  Its code, `0`, appears twice in the value vector. Scanning three bytes
+  finds both Sydney employees. With three different names, the name block
+  [needs no code array](docs/storage.md#two-kinds-of-string-column).
+
+### Which names reach the screen?
+
+A **vectorised scan** applies the salary test to a block without building
+employee records. JavaScript handles these three salaries. On longer
+vectors, [optional WebAssembly SIMD](docs/simd.md) can compare four
+32-bit integers at once.
+
+| Test | Matching employee IDs |
+| --- | --- |
+| Earns at least $100,000 | `101`, `103` |
+| Works in Engineering | `101`, `102` |
+| Meets both conditions | **`101`** |
+
+Across tables we match **IDs**, since an employee can have a different
+position in each table. Only `101` passes both tests, so we look up
+just one name, **Maya**. [Trace this query through the columns](docs/storage.md#how-the-query-reads-the-columns).
 
 ### What this makes possible
 
@@ -87,10 +93,6 @@ look up just one name, Maya.
   over the same facts in different orders (EAV, AEV, AVE, VAE).
   You can add a reverse index to an individual attribute for frequent
   exact lookups.
-* **Compact strings.** Each block stores repeated spellings once and uses
-  1-, 2- or 4-byte codes. A prefix filter can test each distinct label
-  once per block. When all strings differ, their positions supply the
-  codes and the [code buffer disappears](docs/storage.md#two-kinds-of-string-column).
 * **Structural sharing.** An edit replaces affected blocks. Snapshots
   [share unchanged data](docs/values.md), so keeping an undo history
   doesn't require copying the whole database on each edit.
