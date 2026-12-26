@@ -39,6 +39,22 @@ async function checkQuery(page) {
   assert.equal(await result.innerText(), '#{[101 "Maya"]}')
 }
 
+// Visit every step and option of an animated explainer. A script error in
+// any of them is collected as a page error.
+async function checkExplainer(page, expected) {
+  const steps = await page.locator('#rail .dot').count()
+  let seen = ''
+  assert.ok(steps > 10)
+  for (let step = 1; step <= steps; step++) {
+    assert.equal(await page.locator('#count').innerText(), step + ' / ' + steps)
+    for (const option of await page.locator('#ui .seg').all()) await option.click()
+    assert.ok(await page.locator('#stage .n').count())
+    seen += await page.locator('#stage').textContent()
+    if (step < steps) await page.keyboard.press('ArrowRight')
+  }
+  assert.ok(seen.includes(expected), 'explainer never showed ' + expected)
+}
+
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
@@ -80,11 +96,16 @@ try {
     if (name === 'eav.md') await checkQuery(page)
     if (name === 'views.md') assert.ok(await page.locator('details pre').count())
   }
-  for (const [path, selector] of [['try/', '#query-open'], ['compare/', 'tbody tr']]) {
+  for (const [path, selector, expected] of [
+    ['try/', '#query-open'], ['compare/', 'tbody tr'],
+    ['explainer/columnar-eav.html', '#stage .n', '#{[101 "Maya"]}'],
+    ['explainer/differential-dataflow.html', '#stage .n', '[0 2 0 0]'],
+  ]) {
     const url = new URL(path, base)
     await page.goto(url.href)
     await checkIcon()
     await page.locator(selector).first().waitFor()
+    if (expected) await checkExplainer(page, expected)
     ids.set(url.pathname, new Set())
   }
   for (const [name, url] of links) {

@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From rows to vectors · re-frame2-dataflow</title>
+<meta name="description" content="An animated explainer. Follow nine facts from a table of rows to EAV triples, one EV table per attribute, paired vectors and compressed columnar blocks.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23009c82'%3E%3Ccircle cx='2' cy='5' r='2'/%3E%3Ccircle cx='2' cy='11' r='2'/%3E%3Cpath d='M8 5H14M8 11H14' stroke='%23214ee3' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+/* Everything is inline so the page works from a file, offline. */
+:root {
+  --bg: #f4f6f9; --panel: #fff; --soft: #f7f9fc; --ink: #152b40; --muted: #475d71;
+  --line: #d6dfe8; --line2: #c7d3df; --blue: #184ad0; --key: #214ab8; --keyfg: #fff;
+  --green: #005f48; --green2: #008060; --greenbg: #d4f5e7; --greenbg2: #e1f5ed;
+  --red: #993f26; --redbg: #ffeadf; --slate: #193550; --slatefg: #fff;
+  --str: #fff1cf; --kw: #ebe6ff; --int: #dcefff; --ent: #edf1f5;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1822; --panel: #16232f; --soft: #121d28; --ink: #e4ecf4; --muted: #9bb0c3;
+    --line: #27394a; --line2: #36495c; --blue: #96b9ff; --key: #3d68dd; --keyfg: #fff;
+    --green: #85e4c4; --green2: #3fcf9f; --greenbg: #10402f; --greenbg2: #12352a;
+    --red: #ffb59c; --redbg: #4b2619; --slate: #24384c; --slatefg: #e4ecf4;
+    --str: #3b3115; --kw: #2d2955; --int: #15344f; --ent: #1f2e3c;
+  }
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans) }
+a { color: var(--blue) }
+code { font: .92em var(--mono) }
+button { font: inherit; color: inherit; cursor: pointer }
+:focus-visible { outline: 3px solid #b76a00; outline-offset: 2px }
+
+/* The masthead stays dark in both modes, as it does on the documentation site. */
+.top { display: flex; align-items: center; gap: 8px 18px; flex-wrap: wrap; padding: 9px 22px; background: #10253e; color: #f7faff }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; letter-spacing: -.035em; color: inherit; text-decoration: none }
+.brand svg { width: 24px; height: 24px }
+.top h1 { margin: 0; font-size: 15px; font-weight: 500; color: #b9cbe0 }
+.top nav { margin-left: auto; display: flex; gap: 4px; font-size: 14px }
+.top nav a { padding: 5px 11px; border-radius: 8px; color: #dbe7f5; text-decoration: none }
+.top nav a:hover { background: #1c3552 }
+.top nav a[aria-current] { background: #243c55; color: #fff; font-weight: 600 }
+
+.app { display: grid; grid-template-columns: minmax(290px, 370px) minmax(0, 1fr); gap: 24px; max-width: 1560px; margin: 0 auto; padding: 18px 22px 28px; align-items: start }
+.side { display: flex; flex-direction: column; gap: 10px }
+.kicker { font: 600 12px/1 var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--green2) }
+.side h2 { margin: 0; font: 400 29px/1.15 ui-serif, Georgia, "Times New Roman", serif; letter-spacing: -.03em; text-wrap: balance }
+#body { font-size: 15.5px; line-height: 1.55; text-wrap: pretty }
+#body p { margin: 0 0 .7em }
+#ui { display: flex; flex-direction: column; gap: 8px }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel) }
+.ctl-l { width: 100%; font: 600 12px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+.seg { padding: 6px 11px; border: 1px solid var(--line2); border-radius: 8px; background: var(--soft); font-size: 14px }
+.seg.on { background: var(--key); border-color: var(--key); color: var(--keyfg); font-weight: 600 }
+.ctl input[type=range] { flex: 1; min-width: 120px; accent-color: var(--key) }
+.ctl output { font: 600 15px var(--mono) }
+.nav { display: flex; align-items: center; gap: 8px; margin-top: 6px }
+.nav button { padding: 9px 15px; border: 1px solid var(--line2); border-radius: 10px; background: var(--panel); font-weight: 600 }
+.nav button:disabled { opacity: .4; cursor: default }
+.nav .go { background: var(--key); border-color: var(--key); color: var(--keyfg); padding-inline: 22px }
+.nav .count { margin-left: auto; font: 13px var(--mono); color: var(--muted) }
+.hint { font-size: 12.5px; color: var(--muted) }
+
+#wrap { position: relative; min-width: 0 }
+#stage { position: absolute; left: 0; top: 0; width: 1000px; height: 580px; transform-origin: 0 0; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden }
+#wires { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none }
+.rail { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px }
+.ch { display: flex; align-items: center; gap: 6px }
+.ch > span { font: 600 11.5px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+.ch.on > span { color: var(--ink) }
+.dot { width: 22px; height: 8px; padding: 0; border: 0; border-radius: 4px; background: var(--line2) }
+.dot.done { background: var(--muted) }
+.dot.on { background: var(--key) }
+
+/* Stage nodes. One element per value, so the same 95000 can travel between layouts. */
+.n { position: absolute; left: 0; top: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+  font: 15px/1.2 var(--mono); color: var(--ink); white-space: nowrap; border-radius: 8px; z-index: 1;
+  transition: transform .8s cubic-bezier(.45,0,.15,1), opacity .5s ease, width .8s cubic-bezier(.45,0,.15,1),
+    height .8s cubic-bezier(.45,0,.15,1), background-color .5s, border-color .5s, color .5s, box-shadow .5s }
+.w { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; transition: opacity .5s ease; marker-end: url(#ah) }
+.w.g { stroke: var(--green2); stroke-width: 2; marker-end: url(#ah-g) }
+.w.b { stroke: var(--blue); marker-end: url(#ah-b) }
+.w.plain { marker-end: none }
+.w.dash { stroke-dasharray: 5 4 }
+.instant .n, .instant .w { transition: none !important }
+@media (prefers-reduced-motion: reduce) { .n, .w { transition-duration: .01s !important } }
+.cell { border: 1.2px solid var(--line2); background: var(--panel) }
+.e { background: var(--ent) }
+.a { color: var(--blue); font-weight: 700 }
+.str { background: var(--str) } .kw { background: var(--kw) } .int { background: var(--int) }
+.hit { box-shadow: 0 0 0 2.5px var(--green2); font-weight: 700; z-index: 3 }
+.ok { background: var(--greenbg); border-color: var(--green2); color: var(--green); font-weight: 700 }
+.off { opacity: .45 }
+.ghost { border-style: dashed; border-color: var(--muted); background: transparent; color: var(--muted) }
+.code { background: var(--ent); font-weight: 700 }
+.head { font: 600 12px/1.1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+.head.a { color: var(--blue); font: 700 15px var(--mono); letter-spacing: 0; text-transform: none }
+.lbl { font: 14.5px/1.35 var(--sans); white-space: normal }
+.lbl small, .stack small { display: block; font-size: 12px; color: var(--muted) }
+.l { justify-content: flex-start; text-align: left }
+.r { justify-content: flex-end; text-align: right }
+.note { color: var(--muted) }
+.card { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; z-index: 0 }
+.stack { flex-direction: column; gap: 4px; font: 17px/1.2 var(--sans) }
+.stack small { font-size: 12px; letter-spacing: .06em; text-transform: uppercase }
+.key { background: var(--key); color: var(--keyfg); font-weight: 700; border-radius: 20px }
+.tag { background: var(--greenbg); color: var(--green); border-radius: 20px; font: 14px var(--sans) }
+.tag b { font-family: var(--mono); margin-right: 6px }
+.bubble { background: var(--greenbg); color: var(--green); border-radius: 12px; font: 600 15px var(--sans) }
+.bubble::before { content: ""; position: absolute; left: -9px; top: 50%; margin-top: -8px; border: 8px solid transparent; border-left: 0; border-right: 10px solid var(--greenbg) }
+.band { background: var(--greenbg2); border-radius: 10px; z-index: 0 }
+.brk { font: 300 44px/1 var(--mono); color: var(--muted); overflow: visible }
+.grp { border-left: 3px solid var(--line2); border-radius: 0; justify-content: flex-start; padding-left: 12px; font: 600 14px var(--sans); color: var(--muted) }
+.ix { border: 1.2px solid var(--line2); background: var(--panel); letter-spacing: .3em; font-weight: 700; color: var(--muted) }
+.ix.on { background: var(--key); border-color: var(--key); color: var(--keyfg) }
+.q { flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; text-align: left; font: 14.5px/1.35 var(--sans); white-space: normal; background: var(--greenbg2); border-color: var(--green2) }
+.byte { font-size: 11px; border: 1px solid var(--line2); border-radius: 5px; background: var(--panel); color: var(--muted) }
+.dict i { font-style: normal; font-weight: 700; margin-right: 10px; padding: 2px 7px; border-radius: 5px; background: var(--ent) }
+.blkc { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 5px; padding: 14px 16px; text-align: left; font: 13.5px/1.3 var(--sans); white-space: normal; border: 1.2px solid var(--line2); background: var(--panel); border-radius: 12px }
+.blkc b { font: 700 15px var(--mono) }
+.blkc.on { border-color: var(--green2); background: var(--greenbg2) }
+.blkc.new { border-color: var(--blue) }
+.blkc em { font-style: normal; font-weight: 700; color: var(--blue) }
+.lane { border: 1.6px dashed var(--blue); border-radius: 12px; background: transparent; z-index: 0 }
+.mask { border-radius: 50%; font: 700 17px var(--sans) }
+.mask.yes { background: var(--greenbg); color: var(--green) }
+.mask.no { color: var(--line2) }
+.shell { background: var(--slate); color: var(--slatefg); font: 14.5px var(--mono); padding: 0 14px; border-radius: 9px }
+.result { font: 700 18px var(--mono); background: var(--greenbg); color: var(--green); border-radius: 12px; padding: 0 16px }
+.root { background: var(--slate); color: var(--slatefg); font-weight: 700; border-radius: 12px }
+.root.new { background: var(--key); color: var(--keyfg) }
+.set { border: 1.2px solid var(--blue); background: var(--panel); color: var(--blue); font-weight: 700; padding-left: 14px; line-height: 1.35 }
+.tagline { font: 600 12px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+.tagline.new { color: var(--blue) }
+.form { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 8px; padding: 14px; text-align: left; white-space: normal; font: 13.5px/1.35 var(--sans); border: 1.2px solid var(--line2); background: var(--panel); border-radius: 14px }
+.form h4 { margin: 0; font-size: 16px } .form h4 span { color: var(--green2); margin-right: 6px }
+.form pre { margin: 0; width: 100%; padding: 9px; border-radius: 8px; background: var(--soft); font: 11.5px/1.45 var(--mono); white-space: pre; overflow: hidden; min-height: 82px }
+.sw { display: inline-block; width: 13px; height: 13px; margin-right: 7px; border: 1px solid var(--line2); border-radius: 3px; vertical-align: -2px }
+
+@media (max-width: 960px) {
+  .app { grid-template-columns: 1fr }
+  .side { order: 2 }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="https://day8.github.io/re-frame2-dataflow/">
+    <svg viewBox="0 0 16 16" fill="#51e5c1" aria-hidden="true"><circle cx="2" cy="5" r="2"/><circle cx="2" cy="11" r="2"/><path d="M8 5H14M8 11H14" stroke="#e9f2ff" stroke-width="4" stroke-linecap="round"/></svg>
+    re-frame2-dataflow</a>
+  <h1>From rows to vectors</h1>
+  <nav aria-label="Explainers">
+    <a href="columnar-eav.html" aria-current="page">1 · Storage</a>
+    <a href="differential-dataflow.html">2 · Live views</a>
+    <a href="https://day8.github.io/re-frame2-dataflow/eav/">Docs</a>
+  </nav>
+</header>
+
+<main class="app">
+  <section class="side">
+    <div class="kicker" id="kicker"></div>
+    <h2 id="title"></h2>
+    <div id="body" aria-live="polite"></div>
+    <div id="ui"></div>
+    <div class="nav">
+      <button id="back" aria-label="Previous step">←</button>
+      <button id="next" class="go">Next</button>
+      <button id="replay" title="Replay this step (R)">Replay</button>
+      <button id="play" title="Play every step in turn (P)">Play</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="hint">Use ← and → to step. Every number on the stage is computed from the same three employees.</div>
+  </section>
+  <section>
+    <div id="wrap">
+      <div id="stage" aria-hidden="true">
+        <svg id="wires" viewBox="0 0 1000 580">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7c8fa1"/></marker>
+            <marker id="ah-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#008060"/></marker>
+            <marker id="ah-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3d68dd"/></marker>
+          </defs>
+        </svg>
+      </div>
+    </div>
+    <div class="rail" id="rail"></div>
+  </section>
+</main>
+<noscript><p style="padding:0 22px">This explainer needs JavaScript. The same material is in the <a href="https://day8.github.io/re-frame2-dataflow/eav/">documentation</a>.</p></noscript>
+
+<script>
+'use strict'
+// ---------------------------------------------------------------------------
+// A small declarative stage. Each step returns the full list of nodes it wants.
+// Nodes keep their identity between steps, so shared ones glide to a new place,
+// new ones fade in (optionally out of another node) and missing ones fade out.
+// ---------------------------------------------------------------------------
+const W = 1000, H = 580
+const $ = id => document.getElementById(id)
+const stage = $('stage'), wires = $('wires')
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+const els = new Map(), paths = new Map()
+let prev = new Map()
+
+const N = (id, x, y, w, h, t, c, o) => Object.assign({id, x, y, w, h, t, c}, o)
+const Wr = (id, x1, y1, x2, y2, c, o) => Object.assign({id, p: `M${x1},${y1}L${x2},${y2}`, c}, o)
+
+function place(el, s) {
+  el.style.transform = `translate(${s.x}px,${s.y}px)`
+  el.style.width = s.w + 'px'
+  el.style.height = s.h + 'px'
+  el.style.opacity = s.o == null ? '' : s.o
+}
+const centred = (s, on) => ({...s, x: on.x + (on.w - s.w) / 2, y: on.y + (on.h - s.h) / 2})
+// Nodes are flex boxes. Prose needs one wrapper so its inline markup stays in a single run.
+const markup = s => s.t == null ? '' : /\blbl\b/.test(s.c) ? `<span>${s.t}</span>` : String(s.t)
+
+function render(scene, instant) {
+  const nodes = scene.nodes.filter(Boolean), next = new Map()
+  stage.classList.toggle('instant', !!instant)
+  for (const s of nodes) {
+    next.set(s.id, s)
+    if (els.has(s.id)) continue
+    const el = document.createElement('div'), origin = s.from && prev.get(s.from)
+    el.className = 'n ' + (s.c || '')
+    el.innerHTML = el._t = markup(s)
+    place(el, {...(origin ? centred(s, origin) : s), o: 0})
+    stage.appendChild(el)
+    els.set(s.id, el)
+  }
+  stage.getBoundingClientRect() // commit the starting positions of new nodes
+  for (const s of nodes) {
+    const el = els.get(s.id), t = markup(s)
+    el.className = 'n ' + (s.c || '')
+    if (el._t !== t) el.innerHTML = el._t = t
+    el.style.transitionDelay = (instant || still ? 0 : s.d || 0) + 'ms'
+    place(el, s)
+  }
+  for (const [id, el] of els) {
+    if (next.has(id)) continue
+    els.delete(id)
+    const target = scene.exits && next.get(scene.exits[id]), was = prev.get(id)
+    el.style.transitionDelay = '0ms'
+    if (target && was) place(el, {...centred(was, target), o: 0})
+    else el.style.opacity = 0
+    if (instant) el.remove(); else setTimeout(() => el.remove(), 900)
+  }
+  const want = new Map((scene.wires || []).map(w => [w.id, w]))
+  for (const [id, w] of want) {
+    let p = paths.get(id)
+    if (!p) {
+      p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      p.style.opacity = 0
+      wires.appendChild(p)
+      paths.set(id, p)
+    }
+    p.setAttribute('d', w.p)
+    p.setAttribute('class', 'w ' + (w.c || ''))
+  }
+  wires.getBoundingClientRect()
+  for (const [id, w] of want) {
+    const p = paths.get(id)
+    p.style.transitionDelay = (instant || still ? 0 : w.d || 0) + 'ms'
+    p.style.opacity = 1
+  }
+  for (const [id, p] of paths) {
+    if (want.has(id)) continue
+    paths.delete(id)
+    p.style.transitionDelay = '0ms'
+    p.style.opacity = 0
+    if (instant) p.remove(); else setTimeout(() => p.remove(), 600)
+  }
+  prev = next
+}
+
+// ---------------------------------------------------------------------------
+// The data. Three employees, as in the written tour.
+// ---------------------------------------------------------------------------
+const P = [
+  {id: 101, name: 'Maya', dept: ':engineering', salary: 120000, office: 'Sydney'},
+  {id: 102, name: 'Bob', dept: ':engineering', salary: 95000, office: 'Sydney'},
+  {id: 103, name: 'Nora', dept: ':sales', salary: 105000, office: 'Perth'},
+]
+const ZOE = {id: 9000, name: 'Zoe', dept: ':engineering', salary: 125000}
+const A = ['name', 'dept', 'salary']
+const TYPE = {name: 'str', office: 'str', dept: 'kw', salary: 'int'}
+const ai = a => A.indexOf(a)
+const disp = (a, v) => TYPE[a] === 'str' ? `"${v}"` : String(v)
+const tracer = (p, a) => p.id === 102 && a === 'salary'
+const money = n => '$' + n.toLocaleString('en-US')
+const num = n => n.toLocaleString('en-US')
+
+// The same choices the block writer makes in storage.cljs.
+const width = size => size <= 256 ? 1 : size <= 65536 ? 2 : 4
+const arrayName = bytes => ({1: 'Uint8Array', 2: 'Uint16Array', 4: 'Uint32Array'})[bytes]
+function encodeE(ids) {
+  const base = ids[0], span = ids[ids.length - 1] - base
+  if (span === ids.length - 1 && ids.every((e, i) => e === base + i)) return {base, bytes: 0}
+  const each = width(span + 1)
+  return {base, each, bytes: each * ids.length, offsets: ids.map(e => e - base)}
+}
+function dictionary(values) {
+  const dict = [...new Set(values)]
+  return {dict, codes: values.map(v => dict.indexOf(v)), each: width(dict.length)}
+}
+function blocksOf(ids, capacity = 512) {
+  const out = []
+  for (let start = 0; start < ids.length;) {
+    const rest = ids.length - start
+    const end = rest <= capacity ? ids.length : start + Math.min(capacity, Math.ceil(rest / 2))
+    out.push(ids.slice(start, end))
+    start = end
+  }
+  return out
+}
+const hexBytes = v => [0, 8, 16, 24].map(s => ((v >>> s) & 255).toString(16).toUpperCase().padStart(2, '0'))
+
+// Token constructors. IDs are stable across steps.
+const vt = (p, a, x, y, w, h, o, extra = '') =>
+  N(`v-${p.id}-${a}`, x, y, w, h, disp(a, p[a]), `cell v ${TYPE[a]}${tracer(p, a) ? ' hit' : ''} ${extra}`, o)
+const et = (p, a, x, y, w, h, o, extra = '') =>
+  N(`e-${p.id}-${a}`, x, y, w, h, p.id, `cell e${tracer(p, a) ? ' hit' : ''} ${extra}`, o)
+
+// ---------------------------------------------------------------------------
+// Layouts
+// ---------------------------------------------------------------------------
+const TB = {x: {id: 200, name: 296, dept: 452, salary: 658}, w: {id: 90, name: 150, dept: 200, salary: 150}, y: r => 210 + r * 54}
+function table(mark) {
+  const out = [N('h-id', TB.x.id, 172, 90, 30, 'ID', 'head')]
+  for (const a of A) out.push(N('h-' + a, TB.x[a], 172, TB.w[a], 30, ':' + a, 'head a'))
+  P.forEach((p, r) => {
+    out.push(N('id-' + p.id, TB.x.id, TB.y(r), 90, 46, p.id, 'cell e' + (mark && p.id === 102 ? ' hit' : '')))
+    for (const a of A) out.push(vt(p, a, TB.x[a], TB.y(r), TB.w[a], 46))
+  })
+  return out
+}
+
+const TL = {w: {e: 90, a: 130, v: 170}, y: i => 112 + i * 44}
+const facts = () => P.flatMap(p => A.map(a => ({p, a})))
+const byValue = (x, y) => {
+  const u = x.p[x.a], v = y.p[y.a]
+  return typeof u === 'number' ? u - v : u < v ? -1 : u > v ? 1 : 0
+}
+const orders = {
+  eav: (x, y) => x.p.id - y.p.id || ai(x.a) - ai(y.a),
+  aev: (x, y) => ai(x.a) - ai(y.a) || x.p.id - y.p.id,
+  ave: (x, y) => ai(x.a) - ai(y.a) || byValue(x, y) || x.p.id - y.p.id,
+}
+function triples(order, o = {}) {
+  const x = {}
+  let at = 316
+  for (const ch of order) { x[ch] = at; at += TL.w[ch] + 6 }
+  const out = [...order].map(ch => N('hd-' + ch, x[ch], 82, TL.w[ch], 20, ch.toUpperCase(), 'head'))
+  facts().sort(orders[order]).forEach(({p, a}, i) => {
+    const d = o.stagger ? i * 45 : 0
+    out.push(et(p, a, x.e, TL.y(i), 90, 38, {from: 'id-' + p.id, d}),
+      N(`a-${p.id}-${a}`, x.a, TL.y(i), 130, 38, ':' + a, 'cell a' + (tracer(p, a) ? ' hit' : ''), {from: 'h-' + a, d}),
+      vt(p, a, x.v, TL.y(i), 170, 38, {d}))
+  })
+  return out
+}
+
+const ET = {x: a => [100, 392, 684][ai(a)], y: r => 236 + r * 46}
+const VP = {y: a => [76, 236, 396][ai(a)], x: i => 280 + i * 170}
+function panels(body) {
+  const out = []
+  for (const a of A) {
+    const y = VP.y(a)
+    out.push(N('pn-' + a, 40, y, 920, 140, '', 'card'), N('k-' + a, 60, y + 50, 130, 40, ':' + a, 'key'),
+      N('lp-' + a, 200, y + 12, 64, 20, 'slot', 'head r'), N('le-' + a, 200, y + 40, 64, 38, 'E', 'head r'),
+      N('lv-' + a, 200, y + 88, 64, 38, 'V', 'head r'))
+    P.forEach((p, i) => out.push(N(`p-${a}-${i}`, VP.x(i), y + 12, 158, 20, i, 'head'), ...body(p, a, VP.x(i), y, i)))
+  }
+  return out
+}
+
+// One attribute, large. The logical vectors sit above the block that stores them.
+const FO = {x: i => 280 + i * 160}
+function focus(a, rows) {
+  const out = [N('k-' + a, 60, 152, 150, 40, ':' + a, 'key'), N('lp', 214, 104, 56, 22, 'slot', 'head r'),
+    N('le', 214, 134, 56, 44, 'E', 'head r'), N('lv', 214, 194, 56, 44, 'V', 'head r'),
+    N('lg', 280, 246, 620, 22, 'What a query sees. The IDs are computed on demand.', 'lbl note l')]
+  rows.forEach((p, i) => out.push(N(`p-${a}-${i}`, FO.x(i), 104, 146, 22, i, 'head'),
+    et(p, a, FO.x(i), 134, 146, 44, null, 'ghost'), vt(p, a, FO.x(i), 194, 146, 44)))
+  return out
+}
+function stored(a, rows) {
+  const out = [N('blk', 40, 284, 920, 280, '', 'card'), N('blk-t', 60, 292, 500, 24, `What the block stores for <b>:${a}</b>`, 'lbl l')]
+  rows.forEach(([label, sub, cells], j) => {
+    const y = 328 + j * 58
+    out.push(N('cl-' + j, 60, y, 208, 40, `<span>${label}<small>${sub}</small></span>`, 'lbl l'))
+    if (typeof cells === 'string') out.push(N('ct-' + j, 280, y, 640, 40, cells, 'lbl note l'))
+    else out.push(...cells.map(c => ({...c, y: c.y == null ? y : c.y})))
+  })
+  return out
+}
+const noE = ['E', 'no array · 0 bytes', 'Nothing stored. <code>ID = 101 + slot</code>']
+const first = ['First ID', 'one number per block', [N('base', 280, null, 146, 40, 101, 'cell e')]]
+
+// ---------------------------------------------------------------------------
+// Steps
+// ---------------------------------------------------------------------------
+const chapters = ['Rows', 'EAV', 'EV per A', 'Vectors', 'Blocks', 'Reading', 'Writing', 'Recap']
+const SAL = [120000, 95000, 105000, 88000, 131000, 99000, 142000, 100000]
+const docs = 'https://day8.github.io/re-frame2-dataflow/'
+
+const frames = [
+  {ch: 0, title: 'Start with a question',
+    body: `<p>A staff directory lists <b>engineers earning at least $100,000</b>. Bob is an engineer on $95,000. Should his name appear?</p>
+      <p>To decide, the database has to find Bob's department and his salary. How quickly it can do that depends on how the facts are laid out in memory.</p>
+      <p>We'll reshape the same nine values five times, ending with the layout re-frame2-dataflow uses. <b>Follow Bob's salary, ringed in green.</b></p>`,
+    scene: () => ({nodes: [
+      N('rule', 250, 52, 500, 76, '<small>The directory lists</small><b>engineers earning at least $100,000</b>', 'card stack'),
+      ...table(),
+      N('ask', 826, 258, 150, 58, 'On the list?', 'bubble'),
+      N('cap', 200, 388, 608, 28, '3 employees · 3 attributes · 9 values', 'lbl note')]})},
+
+  {ch: 0, title: 'One cell is one fact',
+    body: `<p>This is the familiar layout, one row per employee. Read Bob's salary cell as a sentence. <i>Employee 102 earns $95,000.</i></p>
+      <p>Three things make that sentence. The <b>row ID</b> says who. The <b>column heading</b> says what. The <b>cell</b> says how much.</p>
+      <p>Write them side by side and you have an entity–attribute–value fact, <code>[102 :salary 95000]</code>.</p>`,
+    scene: () => ({
+      nodes: [...table(true),
+        N('t-who', 56, 268, 124, 36, '<b>E</b>who', 'tag'), N('t-what', 658, 116, 150, 36, '<b>A</b>what', 'tag'),
+        N('t-how', 828, 268, 150, 36, '<b>V</b>how much', 'tag'),
+        N('fl', 130, 456, 160, 44, 'one fact', 'lbl note r', {d: 500}),
+        N('br1', 296, 452, 16, 52, '[', 'brk', {d: 500}),
+        N('e-102-salary', 316, 456, 90, 44, 102, 'cell e hit', {from: 'id-102', d: 500}),
+        N('a-102-salary', 412, 456, 130, 44, ':salary', 'cell a hit', {from: 'h-salary', d: 850}),
+        N('dv', 548, 456, 170, 44, 95000, 'cell v int hit', {from: 'v-102-salary', d: 1200}),
+        N('br2', 722, 452, 16, 52, ']', 'brk', {d: 1200}),
+        N('tl-e', 316, 508, 90, 18, 'entity', 'head', {d: 500}), N('tl-a', 412, 508, 130, 18, 'attribute', 'head', {d: 850}),
+        N('tl-v', 548, 508, 170, 18, 'value', 'head', {d: 1200})],
+      wires: [Wr('w-who', 182, 286, 197, 286, 'g'), Wr('w-what', 733, 154, 733, 170, 'g'), Wr('w-how', 826, 286, 811, 286, 'g')]})},
+
+  {ch: 1, title: 'A triple for every cell',
+    body: `<p>Do the same for every cell. Three employees with three attributes give <b>nine facts</b>. This is the logical model, EAV.</p>
+      <p>Why give up the tidy rows? A fact can be added or removed by itself. An employee with no office simply has no office fact. And every attribute has the same shape, whatever it holds.</p>
+      <p>Look at what it costs, though. Each ID is written three times and so is <code>:salary</code>. The V column now <b>mixes strings, keywords and integers</b>.</p>`,
+    scene: () => ({
+      nodes: [...triples('eav', {stagger: true}),
+        ...P.map((p, r) => N('g-' + p.id, 196, TL.y(r * 3), 106, 126, p.name, 'grp')),
+        N('n9', 752, 112, 220, 60, '<b>9 facts</b><br>3 employees × 3 attributes', 'lbl l'),
+        N('nm', 752, 208, 220, 110, `<span><b>One V column, three types</b><br><i class="sw str"></i>strings<br><i class="sw kw"></i>keywords<br><i class="sw int"></i>integers</span>`, 'lbl l')],
+      exits: {dv: 'v-102-salary'}})},
+
+  {ch: 1, title: 'The usual fix is to sort the facts three ways',
+    state: {order: 'eav'},
+    controls: [{key: 'order', label: 'Sort order', options: [['eav', 'EAV'], ['aev', 'AEV'], ['ave', 'AVE']]}],
+    body: s => `<p>A pile of triples is slow to search, so EAV databases usually keep the facts sorted in several orders. Each order turns one kind of question into a single run of neighbours.</p>
+      <p>${{eav: '<b>What do we know about Bob?</b> Start from <code>102</code>. His three facts sit together.',
+        aev: '<b>What are everyone’s salaries?</b> Start from <code>:salary</code>. The salary facts sit together, in ID order.',
+        ave: '<b>Who earns exactly $95,000?</b> Start from <code>:salary 95000</code>. The matching entry already holds the ID.'}[s.order]}</p>
+      <p>DataScript, for example, keeps EAVT and AEVT for every fact and AVET for chosen attributes. Each extra order is another copy to store and to update on every write.</p>`,
+    scene: s => {
+      const run = {eav: [3, 3], aev: [6, 3], ave: [6, 1]}[s.order]
+      const ask = {eav: ['What do we know about Bob?', 'known: <b>E</b>'], aev: ['What are everyone’s salaries?', 'known: <b>A</b>'],
+        ave: ['Who earns exactly $95,000?', 'known: <b>A</b> and <b>V</b>']}[s.order]
+      return {nodes: [...triples(s.order),
+        N('band', 306, TL.y(run[0]) - 5, 422, run[1] * 44 + 4, '', 'band'),
+        ...['eav', 'aev', 'ave'].map((o, i) => N('ix-' + o, 60, 130 + i * 58, 170, 46, o.toUpperCase(), 'ix' + (o === s.order ? ' on' : ''))),
+        N('ixn', 40, 330, 230, 100, 'Keep all three and every fact is stored and updated <b>three times</b>.', 'lbl note l'),
+        N('ask', 750, TL.y(run[0]) - 5, 226, 92, `<b>${ask[0]}</b><span>${ask[1]}</span>`, 'cell q')]}
+    }},
+
+  {ch: 2, title: 'Say each attribute once',
+    body: `<p>Take the attribute-first order and look at the three salary facts. They all say <code>:salary</code>. Move that shared word out, into the <b>key of a map</b>.</p>
+      <p>What's left under each key is a table with two columns, entity and value. That's <b>one EV table per attribute</b>.</p>
+      <p>Two things just improved. The attribute is stored once instead of once per fact. And each V column now holds <b>a single type</b>.</p>`,
+    scene: () => {
+      const nodes = [N('map', 60, 84, 880, 84, '', 'card'), N('map-l', 76, 92, 160, 16, 'attribute map', 'head l'),
+        N('ev', 180, 452, 640, 60, '<span><b>One EV per A.</b> The attribute chooses the table. Each entry is just <code>[E V]</code>.</span>', 'lbl')]
+      const exits = {}, wires = []
+      for (const a of A) {
+        const x = ET.x(a)
+        nodes.push(N('k-' + a, x + 48, 118, 140, 38, ':' + a, 'key', {from: 'a-102-' + a, d: 200}),
+          N('th-e-' + a, x, 204, 80, 22, 'E', 'head'), N('th-v-' + a, x + 86, 204, 150, 22, 'V', 'head'),
+          N('ty-' + a, x, 384, 236, 24, `<span><i class="sw ${TYPE[a]}"></i>${{str: 'strings only', kw: 'keywords only', int: 'integers only'}[TYPE[a]]}</span>`, 'lbl note', {d: 700}))
+        wires.push(Wr('wk-' + a, x + 118, 158, x + 118, 198, '', {d: 500}))
+        P.forEach((p, r) => {
+          nodes.push(et(p, a, x, ET.y(r), 80, 40), vt(p, a, x + 86, ET.y(r), 150, 40))
+          exits[`a-${p.id}-${a}`] = 'k-' + a
+        })
+      }
+      return {nodes, wires, exits}
+    }},
+
+  {ch: 3, title: 'Turn each table on its side',
+    body: `<p>Read down a table's E column, then down its V column, and lay each one flat. An EV table is really <b>two parallel vectors</b>.</p>
+      <p>Nothing ties an ID to its value except <b>position</b>. Bob's ID is in slot 1 of E and his salary is in slot 1 of V, counting from zero.</p>
+      <p>This is the step that matters for speed. A salary test can now walk one vector of numbers without touching a name or a department.</p>`,
+    scene: () => ({nodes: [
+      N('col1', VP.x(1) - 6, VP.y('salary') + 6, 170, 128, '', 'band'),
+      ...panels((p, a, x, y) => [et(p, a, x, y + 40, 158, 38), vt(p, a, x, y + 88, 158, 38)]),
+      N('pos1', 800, VP.y('salary') + 36, 150, 92, '<span>slot 1 of E and<br>slot 1 of V give<br><b>[102 95000]</b></span>', 'lbl l', {d: 700})]})},
+
+  {ch: 4, title: 'E: let the position be the ID',
+    state: {ids: 'run'},
+    controls: [{key: 'ids', label: 'IDs in this block', options: [['run', 'Consecutive'], ['gap', 'A gap'], ['far', 'A distant ID']]}],
+    body: s => `<p>Each pair of vectors is stored in <b>blocks</b>, and a block encodes E and V independently as long as the slots still line up. Start with E.</p>
+      ${{run: `<p>These IDs are consecutive, so the block keeps only the first one. There is <b>no ID array at all</b>. To find Bob, work out <code>102 − 101 = 1</code> and read slot 1.</p>`,
+        gap: `<p>Retract Bob's salary and Nora moves up to slot 1. Slots shift. IDs never change. The run now has a gap, so the block stores each ID's <b>offset from the first</b>, one byte apiece.</p>`,
+        far: `<p>A new hire with ID 9000 stretches the block. The largest offset is 8,899, which needs two bytes, so the offsets go in a <code>Uint16Array</code>.</p>`}[s.ids]}
+      <p>The block always picks the narrowest unsigned array that fits its offsets: one, two or four bytes each.</p>`,
+    scene: s => {
+      const rows = {run: P, gap: [P[0], P[2]], far: [...P, ZOE]}[s.ids]
+      const enc = encodeE(rows.map(p => p.id))
+      return {nodes: [...focus('salary', rows), ...stored('salary', [first,
+        enc.bytes ? ['E offsets', `${arrayName(enc.each)} · ${enc.bytes} bytes`,
+          rows.map((p, i) => N('o-' + p.id, FO.x(i), null, 146, 40, enc.offsets[i], 'cell code', {from: `e-${p.id}-salary`}))] : noE,
+        ['V', `Int32Array · ${rows.length * 4} bytes`,
+          rows.map((p, i) => N('sv-' + p.id, FO.x(i), null, 146, 40, p.salary, 'cell int' + (p.id === 102 ? ' hit' : ''), {from: `v-${p.id}-salary`}))]])]}
+    }},
+
+  {ch: 4, title: 'V: integers, packed side by side',
+    body: `<p>The schema declares <code>:salary</code> as <code>:int</code>, so its values go into a JavaScript <code>Int32Array</code>. Four bytes each, one after another, with no pointers and no boxed numbers.</p>
+      <p>Three salaries occupy <b>12 bytes</b>. A scan reads those bytes in order and nothing else. This is how analytical databases lay out a numeric column.</p>
+      <p>Other fixed-width types work the same way. References use a <code>Uint32Array</code>, longs and doubles a <code>Float64Array</code>, booleans a byte each.</p>`,
+    scene: () => ({nodes: [...focus('salary', P), ...stored('salary', [first, noE,
+      ['V', 'Int32Array · 4 bytes each', P.map((p, i) => N('sv-' + p.id, FO.x(i), null, 146, 40, p.salary, 'cell int' + (p.id === 102 ? ' hit' : '')))],
+      ['In memory', '12 contiguous bytes', P.flatMap((p, i) => hexBytes(p.salary).map((b, k) =>
+        N(`b-${p.id}-${k}`, FO.x(i) + k * 38, 507, 32, 30, b, 'byte', {from: 'sv-' + p.id, d: 300 + i * 160 + k * 50})))]])]})},
+
+  {ch: 4, title: 'V: keywords become small codes',
+    body: `<p>Departments repeat. Store each distinct keyword once in a <b>dictionary</b> that belongs to the block, and let V hold small integer <b>codes</b> that point into it.</p>
+      <p>Two departments need one byte per row, <code>[0 0 1]</code>. A dictionary of up to 256 entries uses a <code>Uint8Array</code>, up to 65,536 a <code>Uint16Array</code>.</p>
+      <p>To find the engineers, look up <code>:engineering</code> once to get code <code>0</code>, then scan three bytes.</p>`,
+    scene: () => {
+      const {dict, codes} = dictionary(P.map(p => p.dept))
+      return {nodes: [...focus('dept', P), ...stored('dept', [first, noE,
+        ['Dictionary', 'each keyword once', dict.map((k, i) =>
+          N('d-dept-' + i, 280 + i * 240, null, 226, 40, `<i>${i}</i>${k}`, 'cell kw dict', {from: `v-${P[codes.indexOf(i)].id}-dept`, d: 300}))],
+        ['V codes', `${arrayName(width(dict.length))} · ${P.length} bytes`, P.map((p, i) =>
+          N(`c-${p.id}-dept`, FO.x(i), null, 146, 40, codes[i], 'cell code', {from: `v-${p.id}-dept`, d: 800}))]])]}
+    }},
+
+  {ch: 4, title: 'V: strings, two ways',
+    state: {attr: 'name'},
+    controls: [{key: 'attr', label: 'Example', options: [['name', 'Names, all different'], ['office', 'Offices, repeated']]}],
+    body: s => s.attr === 'name'
+      ? `<p>Strings get a dictionary too, with one twist. When every string in a block is different, the codes would just be <code>0 1 2 …</code></p>
+        <p>So the block <b>drops the code array</b> and lets the slot do that job. Maya, Bob and Nora are stored directly, with no typed bytes at all.</p>
+        <p>Now give the same people an office and see what changes.</p>`
+      : `<p>Maya and Bob share Sydney. The block keeps <b>two strings</b> and three one-byte codes, <code>[0 0 1]</code>, exactly as it does for keywords.</p>
+        <p>A search for <code>"Sydney"</code> finds its code once, then scans the codes. A prefix search tests two spellings instead of three rows.</p>
+        <p>The choice is made per block, so one table can use both layouts.</p>`,
+    scene: s => {
+      const a = s.attr, {dict, codes} = dictionary(P.map(p => p[a]))
+      const direct = dict.length === P.length
+      return {nodes: [...focus(a, P), ...stored(a, [first, noE,
+        direct ? ['Strings', 'stored directly', P.map((p, i) => N(`d-${a}-${i}`, FO.x(i), null, 146, 40, `"${p[a]}"`, 'cell str', {from: `v-${p.id}-${a}`, d: 300}))]
+          : ['Dictionary', 'each string once', dict.map((k, i) => N(`d-${a}-${i}`, 280 + i * 240, null, 226, 40, `<i>${i}</i>"${k}"`, 'cell str dict', {from: `v-${P[codes.indexOf(i)].id}-${a}`, d: 300}))],
+        direct ? ['V codes', 'no array · 0 bytes', 'Nothing stored. The slot is the code.']
+          : ['V codes', `${arrayName(width(dict.length))} · ${P.length} bytes`, P.map((p, i) => N(`c-${p.id}-${a}`, FO.x(i), null, 146, 40, codes[i], 'cell code', {from: `v-${p.id}-${a}`, d: 800}))]])]}
+    }},
+
+  {ch: 4, title: 'The whole database, encoded',
+    body: `<p>Here are all nine facts in their stored form. Every E vector is computed from a first ID. The salaries are 12 bytes. The departments are 3 bytes of codes. The names are three strings with no codes.</p>
+      <p>That's <b>15 bytes of typed buffers</b>, the figure <code>d/table-info</code> reports for this database.</p>
+      <p>Strings, dictionaries and the maps around them are extra, and on a database this small they dominate. The saving shows on long columns, where each additional fact costs a few bytes.</p>`,
+    scene: () => {
+      const dept = dictionary(P.map(p => p.dept))
+      const sum = {name: '3 strings<br>no codes · <b>0 bytes</b>', dept: `<small>codes</small>Uint8Array · <b>3 bytes</b>`, salary: 'Int32Array<br><b>12 bytes</b>'}
+      return {nodes: [
+        ...panels((p, a, x, y, i) => [et(p, a, x, y + 40, 158, 38, null, 'ghost'),
+          a === 'dept' ? N(`c-${p.id}-dept`, x, y + 88, 158, 38, dept.codes[i], 'cell code') : vt(p, a, x, y + 88, 158, 38)]),
+        ...A.map(a => N('sm-' + a, 800, VP.y(a) + 78, 150, 52, `<span>${sum[a]}</span>`, 'lbl l')),
+        ...dept.dict.map((k, i) => N('d-dept-' + i, 800, VP.y('dept') + 12 + i * 30, 150, 26, `<i>${i}</i>${k}`, 'cell kw dict', {})),
+        N('total', 596, 20, 364, 40, '<span>typed buffers · <b>15 bytes</b> for 9 facts</span>', 'tag')]}
+    }},
+
+  {ch: 4, title: 'A table is a sorted run of blocks',
+    state: {gap: 'none'},
+    controls: [{key: 'gap', label: 'Salary facts', options: [['none', 'Everyone has one'], ['one', 'Employee 700 has none']]}],
+    body: s => `<p>Real tables are long. Each one is cut into blocks of up to <b>512 rows</b>, in entity order. A persistent sorted map leads from a block's first ID to the block.</p>
+      <p>To read employee 1200's salary, find the last block that starts at or before 1200, subtract, and read slot <code>1200 − 1057 = 143</code>.</p>
+      ${s.gap === 'none' ? `<p>Here 1,400 consecutive employees fill three blocks, and none of them needs an ID array.</p>`
+        : `<p>Retract one salary and <b>only that block</b> pays for the gap. Encodings and dictionaries are local to a block, so its neighbours are untouched and still shared with the previous database value.</p>`}`,
+    scene: s => {
+      const all = Array.from({length: 1400}, (_, i) => 101 + i)
+      const blocks = blocksOf(all).map(ids => s.gap === 'one' ? ids.filter(e => e !== 700) : ids)
+      const nodes = [N('k-salary', 40, 46, 130, 40, ':salary', 'key'),
+        N('tn', 40, 96, 150, 60, `<span>one EV table<br><b>${num(blocks.flat().length)} rows</b></span>`, 'lbl note l'),
+        N('smap', 214, 34, 746, 74, '', 'card'), N('smap-l', 230, 42, 400, 16, 'sorted map · first ID → block', 'head l'),
+        N('ask', 214, 448, 746, 50, '<span>Salary of employee <b>1200</b>? Last block starting at or before 1200 is <b>1057</b>. Read slot <b>143</b>.</span>', 'lbl l', {d: 600}),
+        N('tot', 214, 506, 746, 30, `<span>Typed buffers for the table · <b>${num(blocks.reduce((n, ids) => n + ids.length * 4 + encodeE(ids).bytes, 0))} bytes</b></span>`, 'lbl note l')]
+      const wires = []
+      blocks.forEach((ids, i) => {
+        const x = 214 + i * 252, enc = encodeE(ids), last = ids[ids.length - 1]
+        nodes.push(N('bf-' + i, x + 70, 62, 100, 36, ids[0], 'cell e' + (i === 2 ? ' ok' : '')),
+          N('bc-' + i, x, 160, 242, 250, `<b>block ${ids[0]}</b><span>${ids.length} rows</span><span>IDs ${ids[0]} to ${last}</span>
+            <span>E · ${enc.bytes ? `<em>${arrayName(enc.each)} offsets · ${num(enc.bytes)} bytes</em>` : 'computed · 0 bytes'}</span>
+            <span>V · Int32Array · ${num(ids.length * 4)} bytes</span>
+            <span class="note">${s.gap === 'one' ? (enc.bytes ? 'rewritten' : 'unchanged, still shared') : ''}</span>`,
+            'blkc' + (enc.bytes ? ' new' : i === 2 ? ' on' : '')))
+        wires.push(Wr('wb-' + i, x + 120, 100, x + 120, 156, ''))
+      })
+      return {nodes, wires}
+    }},
+
+  {ch: 5, title: 'A filter is a loop over numbers',
+    state: {min: 100000},
+    controls: [{key: 'min', label: 'Earns at least', type: 'range', min: 85000, max: 145000, step: 5000, show: money}],
+    body: s => `<p>Now the payoff. <i>Who earns at least ${money(s.min)}?</i> The scan walks the salary vector and notes which slots pass. Adding the block's first ID turns slots into IDs.</p>
+      <p>No employee record is built and no other attribute is read. Eight salaries are 32 bytes.</p>
+      <p>JavaScript tests one value at a time. With the optional WebAssembly SIMD build the same scan compares <b>four 32-bit integers at once</b>, then handles any leftovers singly.</p>`,
+    scene: s => {
+      const x = i => 112 + i * 100
+      const hits = SAL.map((v, i) => v >= s.min ? 101 + i : 0).filter(Boolean)
+      const nodes = [N('qy', 112, 34, 440, 40, `[?e :salary ?s] [(>= ?s ${s.min})]`, 'shell l'),
+        N('k-salary', 572, 34, 130, 40, ':salary', 'key'), N('base', 716, 34, 186, 40, 'first ID 101', 'cell e'),
+        N('ls', 16, 112, 84, 22, 'slot', 'head r'), N('lv', 16, 140, 84, 46, 'V', 'head r'),
+        N('lm', 16, 236, 84, 40, 'passes?', 'head r'), N('li', 16, 318, 84, 46, 'E', 'head r'),
+        N('lane0', 106, 132, 396, 62, '', 'lane'), N('lane1', 506, 132, 396, 62, '', 'lane'),
+        N('lt0', 106, 200, 396, 18, 'one SIMD comparison · four lanes', 'head'), N('lt1', 506, 200, 396, 18, 'one SIMD comparison · four lanes', 'head'),
+        N('eq', 112, 372, 790, 24, 'E = 101 + slot, for the slots that passed', 'lbl note l'),
+        N('out', 112, 420, 790, 52, `<span>matching IDs&nbsp; [${hits.join(' ')}]</span>`, 'result l'),
+        N('out2', 112, 486, 790, 30, 'Read 8 salaries. Read 0 names and 0 departments.', 'lbl note l')]
+      SAL.forEach((v, i) => {
+        const ok = v >= s.min, d = Math.floor(i / 4) * 500
+        nodes.push(N('p-s-' + i, x(i), 112, 90, 22, i, 'head'),
+          i < 3 ? vt(P[i], 'salary', x(i), 140, 90, 46) : N('sx-' + i, x(i), 140, 90, 46, v, 'cell v int'),
+          N('m-' + i, x(i) + 25, 236, 40, 40, ok ? '✓' : '·', 'mask ' + (ok ? 'yes' : 'no'), {d: 250 + d}),
+          ok && N('r-' + i, x(i), 318, 90, 46, 101 + i, 'cell e ok', {from: 'm-' + i, d: 700 + d}))
+      })
+      return {nodes}
+    }},
+
+  {ch: 5, title: 'Two filters, then one name',
+    body: `<p>The directory asks for two things. Each test reads its own column. For the department, the scan looks up <code>:engineering</code> once, gets code <code>0</code> and compares three bytes.</p>
+      <p>Ask only for IDs and each test yields a list of matching IDs, already in ID order. Walking the two lists together keeps the IDs in both. Only <code>101</code> survives.</p>
+      <p>Ask for names too and the engine reads a name only for a row that has already qualified. That's <b>late materialisation</b>. Bob stays off the list, and his name was never read.</p>`,
+    scene: () => ({nodes: [
+      N('pl', 40, 30, 440, 238, '', 'card'), N('pr', 520, 30, 440, 238, '', 'card'),
+      N('tl', 58, 40, 400, 30, '[?e :dept :engineering]', 'shell l'), N('tr', 538, 40, 400, 30, '[?e :salary ?s] [(>= ?s 100000)]', 'shell l'),
+      N('dk', 58, 84, 226, 38, '<i>0</i>:engineering', 'cell kw dict', {d: 200}), N('dkn', 296, 84, 170, 38, 'one dictionary lookup', 'lbl note l', {d: 200}),
+      N('skn', 538, 84, 400, 38, 'Compare each packed integer with 100000.', 'lbl note l', {d: 200}),
+      ...P.flatMap((p, i) => [
+        N(`c-${p.id}-dept`, 58 + i * 138, 136, 128, 40, p.dept === ':engineering' ? 0 : 1, 'cell code' + (i < 2 ? ' ok' : ''), {d: 500}),
+        vt(p, 'salary', 538 + i * 138, 136, 128, 40)]),
+      N('il-101', 58, 206, 128, 40, 101, 'cell e ok', {from: 'c-101-dept', d: 1000}), N('il-102', 196, 206, 128, 40, 102, 'cell e', {from: 'c-102-dept', d: 1000}),
+      N('ir-101', 538, 206, 128, 40, 101, 'cell e ok', {from: 'v-101-salary', d: 1500}), N('ir-103', 814, 206, 128, 40, 103, 'cell e', {from: 'v-103-salary', d: 1500}),
+      N('and', 576, 331, 240, 20, 'in both ordered lists', 'head l', {d: 2100}),
+      N('both', 436, 318, 128, 46, 101, 'cell e ok', {from: 'il-101', d: 2100}),
+      N('k-name', 236, 400, 130, 40, ':name', 'key', {d: 2800}), N('slot', 376, 400, 200, 40, 'slot 101 − 101 = 0', 'lbl note', {d: 2800}),
+      N('v-101-name', 586, 400, 150, 40, '"Maya"', 'cell v str', {d: 3100}),
+      N('res', 300, 476, 400, 54, '#{[101 "Maya"]}', 'result', {d: 3600})],
+      wires: [{id: 'wj1', p: 'M122,248C122,341 300,341 432,341', c: 'g', d: 2000},
+        {id: 'wj2', p: 'M602,248C602,292 530,276 530,314', c: 'g', d: 2000}]})},
+
+  {ch: 5, title: 'EA: putting Bob’s row back together',
+    body: `<p>Columns are good for scanning. What about the opposite request, <i>everything we know about employee 102</i>?</p>
+      <p>An <b>entity directory</b> maps each ID (E) to the set of attributes (A) it has. That's the EA. All three employees share one immutable set. A pull follows those keys and makes one lookup in each table, slot <code>102 − 101 = 1</code> every time.</p>
+      <p>That's the price of a columnar layout: <b>one lookup per attribute</b> to rebuild a row. The directory makes sure a pull never visits a table the entity isn't in.</p>`,
+    scene: () => {
+      const X = [440, 625, 810]
+      return {
+        nodes: [N('req', 40, 30, 340, 40, "(d/pull db '[*] 102)", 'shell l'),
+          N('dir', 40, 96, 340, 262, '', 'card'), N('dir-t', 58, 106, 300, 16, 'entity directory · ID → field set', 'head l'),
+          ...P.map((p, r) => N('id-' + p.id, 58, 138 + r * 62, 90, 46, p.id, 'cell e' + (p.id === 102 ? ' hit' : ''))),
+          N('fs', 204, 184, 160, 78, '#{:name<br>&nbsp;&nbsp;:dept<br>&nbsp;&nbsp;:salary}', 'set l'),
+          N('fsn', 204, 270, 170, 40, 'one set, shared by all three', 'lbl note l'),
+          ...A.flatMap((a, j) => [N('k-' + a, X[j], 96, 150, 38, ':' + a, 'key'), N('fb-' + a, X[j], 142, 150, 18, 'first ID 101', 'head'),
+            ...P.map((p, r) => N(`v-${p.id}-${a}`, X[j], 168 + r * 52, 150, 44, disp(a, p[a]), `cell v ${TYPE[a]}${p.id === 102 ? ' hit' : ''}`)),
+            N('sl-' + a, X[j], 328, 150, 18, 'slot 102 − 101 = 1', 'head', {d: 900})]),
+          N('rt', 200, 398, 608, 18, 'the row, rebuilt', 'head', {d: 1500}),
+          N('row-id', TB.x.id, 424, 90, 46, 102, 'cell e', {from: 'id-102', d: 1500}),
+          ...A.map((a, j) => N('row-' + a, TB.x[a], 424, TB.w[a], 46, disp(a, P[1][a]), `cell v ${TYPE[a]}`, {from: `v-102-${a}`, d: 1750 + j * 220})),
+          N('rm', 150, 486, 708, 36, '{:db/id 102 :name "Bob" :dept :engineering :salary 95000}', 'lbl note', {d: 2500})],
+        wires: [...P.map((p, r) => Wr('wd-' + p.id, 150, 161 + r * 62, 201, 223, r === 1 ? 'g' : 'plain')),
+          {id: 'bus', p: 'M366,205C404,205 392,78 432,78L885,78', c: 'plain b', d: 500},
+          ...X.map((x, j) => Wr('wk-' + j, x + 75, 78, x + 75, 93, 'b', {d: 600}))]}
+    }},
+
+  {ch: 5, title: 'Starting from a value',
+    state: {via: 'scan'},
+    controls: [{key: 'via', label: 'Find the engineers by', options: [['scan', 'Scanning the column'], ['index', 'A reverse index']]}],
+    body: s => `<p>One question is left from the three sort orders. <i>Who is in Engineering?</i> We know the attribute and the value and want the IDs.</p>
+      ${s.via === 'scan' ? `<p>By default the answer is a <b>scan</b>. Find the code for <code>:engineering</code> in the block's dictionary, compare three bytes and collect the IDs at the matching slots. On compact columns that is often quick enough.</p>`
+        : `<p>Declare <code>:index? true</code> and the table also keeps a <b>reverse index</b>, a map from each value to its set of IDs. One lookup returns the engineers, and a count is just the size of the set.</p>`}
+      <p>The index costs memory and extra work on every write, so you opt in per attribute. References and unique attributes get one automatically. It can't help a range test such as <code>&gt;= 100000</code>. That stays a scan.</p>`,
+    scene: s => {
+      const {dict, codes} = dictionary(P.map(p => p.dept)), scan = s.via === 'scan'
+      const nodes = [N('qy', 40, 30, 330, 40, '[?e :dept :engineering]', 'shell l'),
+        N('pl', 40, 96, 440, 300, '', 'card'), N('k-dept', 58, 110, 130, 38, ':dept', 'key'),
+        N('pl-t', 200, 110, 260, 38, 'EV table · IDs in order', 'lbl note l'),
+        N('le', 58, 168, 40, 40, 'E', 'head'), N('lv', 58, 220, 40, 40, 'V', 'head'),
+        ...P.flatMap((p, i) => [N(`e-${p.id}-dept`, 106 + i * 122, 168, 112, 40, p.id, 'cell e ghost'),
+          N(`c-${p.id}-dept`, 106 + i * 122, 220, 112, 40, codes[i], 'cell code' + (scan && codes[i] === 0 ? ' ok' : ''), {d: scan ? 500 : 0})]),
+        ...dict.map((k, i) => N('d-dept-' + i, 106 + i * 184, 290, 172, 38, `<i>${i}</i>${k}`, 'cell kw dict' + (scan && i === 0 ? ' ok' : ''))),
+        N('pl-n', 58, 340, 410, 40, scan ? 'Look up the code once, then compare 3 bytes.' : 'Not read for this question.', 'lbl note l'),
+        N('pr', 520, 96, 440, 300, '', 'card' + (scan ? ' off' : '')),
+        N('pr-t', 538, 110, 404, 38, scan ? 'No reverse index declared' : 'Reverse index · value → IDs', 'lbl l' + (scan ? ' note' : '')),
+        ...(scan ? [] : [N('ix-0', 538, 168, 180, 44, ':engineering', 'cell kw ok'), N('ix-0s', 738, 168, 204, 44, '#{101 102}', 'cell e ok', {d: 300}),
+          N('ix-1', 538, 226, 180, 44, ':sales', 'cell kw'), N('ix-1s', 738, 226, 204, 44, '#{103}', 'cell e'),
+          N('pr-n', 538, 296, 404, 80, '<span>One lookup. Both sets change when someone moves department.</span>', 'lbl note l')]),
+        N('res', 330, 428, 340, 54, '#{[101] [102]}', 'result', {d: scan ? 1100 : 700}),
+        N('rn', 200, 496, 600, 30, scan ? 'Work grows with the length of the column.' : 'Work grows with the size of the answer.', 'lbl note', {d: scan ? 1100 : 700})]
+      const wires = scan ? [Wr('ws', 260, 398, 400, 440, 'g', {d: 900})] : [Wr('wi', 740, 398, 610, 440, 'g', {d: 500}), Wr('wx', 720, 190, 735, 190, 'g')]
+      return {nodes, wires}
+    }},
+
+  {ch: 6, title: 'An edit copies one small buffer',
+    body: `<p>A database is an immutable value. Giving Bob a raise returns a <b>new</b> database, and the old one stays valid.</p>
+      <p>The new value needs one new salary block, a copy of the 12-byte buffer with one number changed. The name and department tables are shared whole. In a long table every other salary block is shared too.</p>
+      <p>Keep the old value and you have undo. Nothing has to be copied back.</p>`,
+    scene: () => {
+      // The old value holds its blocks from above and the new one from below, so no arrows cross.
+      const X = [40, 276, 512, 748], heads = ['name', 'dept', 'salary']
+      const nodes = [N('db0', 307, 20, 150, 44, 'db0', 'root'),
+        N('tx', 90, 394, 300, 40, '{:db/id 102 :salary 105000}', 'shell', {d: 300}),
+        N('db1', 425, 392, 150, 44, 'db1', 'root new', {d: 900}),
+        N('n1', 40, 462, 920, 40, '<b>db1</b> is two shared blocks and one new block. Every E column is computed, so there was no ID array to copy.', 'lbl l', {d: 1600}),
+        N('n2', 40, 506, 920, 40, '<b>db0</b> is untouched. Hold on to it and you can go back.', 'lbl l', {d: 1900})]
+      heads.forEach((a, j) => {
+        nodes.push(N('bk-' + a, X[j], 108, 212, 204, '', 'card'), N('k-' + a, X[j] + 14, 120, 120, 34, ':' + a, 'key'),
+          N('bt-' + a, X[j], 320, 212, 16, a === 'salary' ? 'kept by db0' : 'shared by db0 and db1', 'tagline', {d: 1200}))
+        P.forEach((p, r) => nodes.push(vt(p, a, X[j] + 14, 168 + r * 44, 184, 36)))
+      })
+      nodes.push(N('bk-new', X[3], 108, 212, 204, '', 'card', {d: 900}), N('k-new', X[3] + 14, 120, 120, 34, ':salary', 'key', {d: 900}),
+        N('bt-new', X[3], 320, 212, 16, 'copied for db1 · 12 bytes', 'tagline new', {d: 1200}),
+        ...P.map((p, r) => N('nv-' + p.id, X[3] + 14, 168 + r * 44, 184, 36, p.id === 102 ? 105000 : p.salary,
+          'cell v int' + (p.id === 102 ? ' ok' : ''), {from: `v-${p.id}-salary`, d: 900 + r * 120})))
+      return {nodes, wires: [
+        ...[0, 1, 2].map(j => Wr('w0-' + j, 382, 66, X[j] + 106, 105, '', {d: 100})),
+        Wr('w-tx', 392, 414, 422, 414, 'b', {d: 700}),
+        ...[0, 1, 3].map(j => Wr('w1-' + j, 500, 390, X[j] + 106, 342, 'b', {d: 1100}))]}
+    }},
+
+  {ch: 7, title: 'Five shapes, one set of facts',
+    body: `<p>Each step removed something redundant. Rows became facts. The repeated attribute became a map key. Tables became vectors tied by position. IDs became arithmetic and values became packed bytes.</p>
+      <p><b>What you get.</b> Scans over contiguous typed arrays, a few bytes per fact on long columns, and cheap immutable snapshots.</p>
+      <p><b>What it costs.</b> A pull makes one lookup per attribute. Finding an exact value means scanning the column unless you declare <code>:index? true</code>. The tables hold current facts only, with no transaction IDs.</p>
+      <p>Read more in <a href="${docs}tour/">EV per A</a> and <a href="${docs}storage/">Columnar storage</a>, or go on to <a href="differential-dataflow.html">how a query's answer stays current</a>.</p>`,
+    scene: () => {
+      const forms = [
+        ['Rows', '{:db/id  102\n :name   "Bob"\n :dept   :engineering\n :salary 95000}', 'One record per entity.'],
+        ['Facts', '[102 :name   "Bob"]\n[102 :dept   :engin…]\n[102 :salary 95000]', 'Uniform, independent, the unit of change.'],
+        ['EV per A', ':salary\n  [101 120000]\n  [102  95000]\n  [103 105000]', 'Attribute said once. One type per table.'],
+        ['Vectors', 'E [101 102 103]\n\nV [120000 95000\n   105000]', 'Position ties E to V. Scan V alone.'],
+        ['Blocks', 'first ID  101\nE  computed\nV  Int32Array\n   12 bytes', 'Packed, typed, shared between snapshots.']]
+      const asks = [['What does Bob earn?', '<b>EV table.</b> <code>:salary</code> picks it. Slot <code>102 − 101</code> holds 95000.'],
+        ['Who earns at least $100,000?', '<b>Scan.</b> Walk the salary vector. Matching slots give the IDs.'],
+        ['Who is in Engineering?', '<b>Scan, or a reverse index</b> if you declare one for that attribute.'],
+        ['What do we know about Bob?', '<b>EA directory.</b> It lists his attributes. One lookup in each table.']]
+      return {
+        nodes: [...forms.map(([h, pre, p], i) => N('f-' + i, 20 + i * 194, 30, 182, 262, `<h4><span>${i + 1}</span>${h}</h4><pre>${pre}</pre><span>${p}</span>`, 'form', {d: i * 220})),
+          N('qh', 40, 316, 920, 18, 'Every question from the three sort orders, answered from one copy of the facts', 'head l', {d: 1200}),
+          ...asks.flatMap(([q, ans], i) => [N('aq-' + i, 40, 344 + i * 54, 300, 44, `<b>${q}</b>`, 'lbl l', {d: 1300 + i * 200}),
+            N('aa-' + i, 350, 344 + i * 54, 610, 44, `<span>${ans}</span>`, 'lbl l note', {d: 1300 + i * 200})])],
+        wires: [0, 1, 2, 3].map(i => Wr('wf-' + i, 203 + i * 194, 160, 213 + i * 194, 160, '', {d: 200 + i * 220}))}
+    }},
+]
+
+// ---------------------------------------------------------------------------
+// Stepping, controls and layout
+// ---------------------------------------------------------------------------
+let cur = -1, playing = false, timer = 0
+const sceneOf = i => frames[i].scene(frames[i].state || {})
+const bodyOf = f => typeof f.body === 'function' ? f.body(f.state) : f.body
+
+function drawControls(f) {
+  const ui = $('ui')
+  ui.innerHTML = ''
+  for (const c of f.controls || []) {
+    const box = document.createElement('div'), label = document.createElement('span')
+    box.className = 'ctl'
+    label.className = 'ctl-l'
+    label.textContent = c.label
+    box.append(label)
+    if (c.type === 'range') {
+      const input = document.createElement('input'), out = document.createElement('output')
+      Object.assign(input, {type: 'range', min: c.min, max: c.max, step: c.step, value: f.state[c.key]})
+      input.setAttribute('aria-label', c.label)
+      out.textContent = c.show(f.state[c.key])
+      input.oninput = () => { f.state[c.key] = +input.value; out.textContent = c.show(+input.value); refresh() }
+      box.append(input, out)
+    } else {
+      for (const [value, text] of c.options) {
+        const b = document.createElement('button')
+        b.className = 'seg' + (f.state[c.key] === value ? ' on' : '')
+        b.textContent = text
+        b.setAttribute('aria-pressed', f.state[c.key] === value)
+        b.onclick = () => { stop(); choose(f, c, value) }
+        box.append(b)
+      }
+    }
+    ui.append(box)
+  }
+}
+function choose(f, c, value) {
+  f.state[c.key] = value
+  drawControls(f)
+  refresh()
+}
+function refresh() {
+  const f = frames[cur]
+  $('body').innerHTML = bodyOf(f)
+  render(sceneOf(cur))
+}
+
+function show(i, how) {
+  i = Math.max(0, Math.min(frames.length - 1, i))
+  const f = frames[i]
+  if (how === 'replay' && i > 0) { render(sceneOf(i - 1), true); stage.getBoundingClientRect() }
+  cur = i
+  render(sceneOf(i), how === 'instant')
+  $('kicker').textContent = `${f.ch + 1} · ${chapters[f.ch]}`
+  $('title').textContent = f.title
+  $('body').innerHTML = bodyOf(f)
+  drawControls(f)
+  $('back').disabled = i === 0
+  $('next').disabled = i === frames.length - 1
+  $('count').textContent = `${i + 1} / ${frames.length}`
+  document.querySelectorAll('.dot').forEach((d, j) => {
+    d.classList.toggle('on', j === i)
+    d.classList.toggle('done', j < i)
+    if (j === i) d.setAttribute('aria-current', 'step'); else d.removeAttribute('aria-current')
+  })
+  document.querySelectorAll('.ch').forEach((c, j) => c.classList.toggle('on', j === f.ch))
+  history.replaceState(null, '', '#' + (i + 1))
+  if (playing) schedule()
+}
+
+// While playing, visit each option of a step before moving on.
+function schedule() {
+  clearTimeout(timer)
+  const f = frames[cur], c = (f.controls || []).find(c => c.options)
+  const at = c ? c.options.findIndex(o => o[0] === f.state[c.key]) : -1
+  timer = setTimeout(() => {
+    if (c && at < c.options.length - 1) { choose(f, c, c.options[at + 1][0]); schedule() }
+    else if (cur < frames.length - 1) show(cur + 1)
+    else stop()
+  }, c ? 4500 : 7500)
+}
+function stop() {
+  playing = false
+  clearTimeout(timer)
+  $('play').textContent = 'Play'
+}
+function toggle() {
+  if (playing) return stop()
+  playing = true
+  $('play').textContent = 'Pause'
+  if (cur === frames.length - 1) show(0); else schedule()
+}
+
+function fit() {
+  const wrap = $('wrap'), wide = matchMedia('(min-width: 961px)').matches
+  const room = wide ? innerHeight - wrap.getBoundingClientRect().top - scrollY - 70 : Infinity
+  const k = Math.max(.36, Math.min(wrap.clientWidth / W, Math.max(room, 330) / H, 1.4))
+  stage.style.transform = `scale(${k})`
+  wrap.style.height = H * k + 'px'
+  wrap.style.maxWidth = W * k + 'px'
+}
+
+const rail = $('rail')
+chapters.forEach((name, c) => {
+  const group = document.createElement('div'), label = document.createElement('span')
+  group.className = 'ch'
+  label.textContent = name
+  group.append(label)
+  frames.forEach((f, i) => {
+    if (f.ch !== c) return
+    const dot = document.createElement('button')
+    dot.className = 'dot'
+    dot.title = f.title
+    dot.setAttribute('aria-label', `Step ${i + 1}. ${f.title}`)
+    dot.onclick = () => { stop(); show(i) }
+    group.append(dot)
+  })
+  rail.append(group)
+})
+
+$('next').onclick = () => { stop(); show(cur + 1) }
+$('back').onclick = () => { stop(); show(cur - 1) }
+$('replay').onclick = () => { stop(); show(cur, 'replay') }
+$('play').onclick = toggle
+addEventListener('keydown', e => {
+  if (e.target.matches('input, a') || e.metaKey || e.ctrlKey || e.altKey) return
+  const k = e.key
+  if (k === 'ArrowRight' || k === 'PageDown') { stop(); show(cur + 1) }
+  else if (k === 'ArrowLeft' || k === 'PageUp') { stop(); show(cur - 1) }
+  else if (k === 'Home') { stop(); show(0) }
+  else if (k === 'End') { stop(); show(frames.length - 1) }
+  else if (k === 'r' || k === 'R') { stop(); show(cur, 'replay') }
+  else if (k === 'p' || k === 'P') toggle()
+  else return
+  e.preventDefault()
+})
+addEventListener('resize', fit)
+addEventListener('hashchange', () => { const i = parseInt(location.hash.slice(1), 10) - 1; if (i !== cur && i >= 0) show(i) })
+
+fit()
+show(Math.max(0, (parseInt(location.hash.slice(1), 10) || 1) - 1), 'instant')
+</script>
+</body>
+</html>
