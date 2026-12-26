@@ -1,0 +1,1140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a view stays current · re-frame2-dataflow</title>
+<meta name="description" content="An animated explainer. Follow signed changes through a Datalog query, one step at a time, and see why an answer can stay current without being recomputed.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23009c82'%3E%3Ccircle cx='2' cy='5' r='2'/%3E%3Ccircle cx='2' cy='11' r='2'/%3E%3Cpath d='M8 5H14M8 11H14' stroke='%23214ee3' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+/* Everything is inline so the page works from a file, offline. */
+:root {
+  --bg: #f4f6f9; --panel: #fff; --soft: #f7f9fc; --ink: #152b40; --muted: #475d71;
+  --line: #d6dfe8; --line2: #c7d3df; --blue: #184ad0; --key: #214ab8; --keyfg: #fff;
+  --green: #005f48; --green2: #008060; --greenbg: #d4f5e7; --greenbg2: #e1f5ed;
+  --red: #993f26; --red2: #b75a39; --redbg: #ffeadf; --slate: #193550; --slatefg: #fff;
+  --str: #fff1cf; --kw: #ebe6ff; --int: #dcefff; --ent: #edf1f5;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1822; --panel: #16232f; --soft: #121d28; --ink: #e4ecf4; --muted: #9bb0c3;
+    --line: #27394a; --line2: #36495c; --blue: #96b9ff; --key: #3d68dd; --keyfg: #fff;
+    --green: #85e4c4; --green2: #3fcf9f; --greenbg: #10402f; --greenbg2: #12352a;
+    --red: #ffb59c; --red2: #e58a69; --redbg: #4b2619; --slate: #24384c; --slatefg: #e4ecf4;
+    --str: #3b3115; --kw: #2d2955; --int: #15344f; --ent: #1f2e3c;
+  }
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans) }
+a { color: var(--blue) }
+code { font: .92em var(--mono) }
+button { font: inherit; color: inherit; cursor: pointer }
+:focus-visible { outline: 3px solid #b76a00; outline-offset: 2px }
+
+/* The masthead stays dark in both modes, as it does on the documentation site. */
+.top { display: flex; align-items: center; gap: 8px 18px; flex-wrap: wrap; padding: 9px 22px; background: #10253e; color: #f7faff }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; letter-spacing: -.035em; color: inherit; text-decoration: none }
+.brand svg { width: 24px; height: 24px }
+.top h1 { margin: 0; font-size: 15px; font-weight: 500; color: #b9cbe0 }
+.top nav { margin-left: auto; display: flex; gap: 4px; font-size: 14px }
+.top nav a { padding: 5px 11px; border-radius: 8px; color: #dbe7f5; text-decoration: none }
+.top nav a:hover { background: #1c3552 }
+.top nav a[aria-current] { background: #243c55; color: #fff; font-weight: 600 }
+
+.app { display: grid; grid-template-columns: minmax(290px, 370px) minmax(0, 1fr); gap: 24px; max-width: 1560px; margin: 0 auto; padding: 18px 22px 28px; align-items: start }
+.side { display: flex; flex-direction: column; gap: 10px }
+.kicker { font: 600 12px/1 var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--green2) }
+.side h2 { margin: 0; font: 400 29px/1.15 ui-serif, Georgia, "Times New Roman", serif; letter-spacing: -.03em; text-wrap: balance }
+#body { font-size: 15.5px; line-height: 1.55; text-wrap: pretty }
+#body p { margin: 0 0 .7em }
+#body pre { margin: 0 0 .7em; padding: 10px 12px; border-radius: 10px; background: var(--slate); color: var(--slatefg); font: 12.5px/1.5 var(--mono); overflow-x: auto }
+#ui { display: flex; flex-direction: column; gap: 8px }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel) }
+.ctl-l { width: 100%; font: 600 12px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+.seg { padding: 6px 11px; border: 1px solid var(--line2); border-radius: 8px; background: var(--soft); font-size: 14px }
+.seg.on { background: var(--key); border-color: var(--key); color: var(--keyfg); font-weight: 600 }
+.seg.act:active { background: var(--greenbg) }
+.nav { display: flex; align-items: center; gap: 8px; margin-top: 6px }
+.nav button { padding: 9px 15px; border: 1px solid var(--line2); border-radius: 10px; background: var(--panel); font-weight: 600 }
+.nav button:disabled { opacity: .4; cursor: default }
+.nav .go { background: var(--key); border-color: var(--key); color: var(--keyfg); padding-inline: 22px }
+.nav .count { margin-left: auto; font: 13px var(--mono); color: var(--muted) }
+.hint { font-size: 12.5px; color: var(--muted) }
+
+#wrap { position: relative; min-width: 0 }
+#stage { position: absolute; left: 0; top: 0; width: 1000px; height: 580px; transform-origin: 0 0; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden }
+#wires { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none }
+.rail { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px }
+.ch { display: flex; align-items: center; gap: 6px }
+.ch > span { font: 600 11.5px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+.ch.on > span { color: var(--ink) }
+.dot { width: 22px; height: 8px; padding: 0; border: 0; border-radius: 4px; background: var(--line2) }
+.dot.done { background: var(--muted) }
+.dot.on { background: var(--key) }
+
+/* Stage nodes. A row keeps its element while it travels, so a change can be followed by eye. */
+.n { position: absolute; left: 0; top: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+  font: 15px/1.2 var(--mono); color: var(--ink); white-space: nowrap; border-radius: 8px; z-index: 1;
+  transition: transform .8s cubic-bezier(.45,0,.15,1), opacity .5s ease, width .8s cubic-bezier(.45,0,.15,1),
+    height .8s cubic-bezier(.45,0,.15,1), background-color .5s, border-color .5s, color .5s, box-shadow .5s }
+.w { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; transition: opacity .5s ease; marker-end: url(#ah) }
+.w.g { stroke: var(--green2); stroke-width: 2; marker-end: url(#ah-g) }
+.w.b { stroke: var(--blue); marker-end: url(#ah-b) }
+.w.plain { marker-end: none }
+.w.dash { stroke-dasharray: 5 4 }
+.w.cut { stroke: var(--red2); stroke-dasharray: 3 6; opacity: .7; marker-end: none }
+.instant .n, .instant .w { transition: none !important }
+@media (prefers-reduced-motion: reduce) { .n, .w { transition-duration: .01s !important } }
+.cell { border: 1.2px solid var(--line2); background: var(--panel) }
+.e { background: var(--ent) }
+.str { background: var(--str) } .kw { background: var(--kw) } .int { background: var(--int) }
+.hit { box-shadow: 0 0 0 2.5px var(--green2); font-weight: 700; z-index: 3 }
+.ok { background: var(--greenbg); border-color: var(--green2); color: var(--green); font-weight: 700 }
+.bad { background: var(--redbg); border-color: var(--red2); color: var(--red); text-decoration: line-through }
+.off { opacity: .4 }
+.ghost { border-style: dashed; border-color: var(--muted); background: transparent; color: var(--muted) }
+.head { font: 600 12px/1.1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+.lbl { font: 14.5px/1.35 var(--sans); white-space: normal }
+.lbl small { display: block; font-size: 12px; color: var(--muted) }
+.lbl.big { font-size: 16px; line-height: 1.4 }
+.l { justify-content: flex-start; text-align: left }
+.r { justify-content: flex-end; text-align: right }
+.note { color: var(--muted) }
+.card { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; z-index: 0 }
+.key { background: var(--key); color: var(--keyfg); font-weight: 700; border-radius: 20px }
+.key.sm { font-size: 12px }
+.key.hot { box-shadow: 0 0 0 3px var(--greenbg) }
+.shell { background: var(--slate); color: var(--slatefg); font: 13.5px var(--mono); padding: 0 12px; border-radius: 9px }
+.qblock { display: block; text-align: left; padding: 14px 18px; background: var(--slate); color: var(--slatefg); font: 14px/1.6 var(--mono); white-space: pre; border-radius: 12px }
+.qblock b { color: #9fe7cd; font-weight: 400 } .qblock i { font-style: normal; display: inline-block; width: 20px; height: 20px; margin-right: 8px; border-radius: 50%; background: #3d5a78; text-align: center; line-height: 20px; font-size: 12px }
+.result { font: 700 18px var(--mono); background: var(--greenbg); color: var(--green); border-radius: 12px; padding: 0 16px }
+.root { background: var(--slate); color: var(--slatefg); font-weight: 700; border-radius: 12px }
+.tagline { font: 600 11.5px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+.tagline.new { color: var(--blue) }
+
+/* The pipeline. */
+.stg { background: var(--soft); border: 1.2px solid var(--line2); border-radius: 12px; z-index: 0 }
+.stg.hot { border-color: var(--blue); background: var(--panel) }
+.num { font: 700 11px var(--sans); border-radius: 50%; background: var(--slate); color: var(--slatefg) }
+.clause { font: 600 12px var(--mono) }
+.clause.sm { font-size: 11px }
+.role { font: 12px var(--sans); color: var(--muted) }
+.vars { font: 11.5px var(--mono); color: var(--muted); padding-left: 38px }
+.drow { justify-content: flex-start; gap: 6px; padding: 0 5px 0 3px; font: 11.5px var(--mono); border: 1.2px solid var(--line2); background: var(--panel); border-radius: 7px }
+.drow i { flex: none; font-style: normal; font-weight: 700; width: 26px; padding: 3px 0; border-radius: 5px; text-align: center }
+.drow em { margin-left: auto; font-style: normal; font-weight: 700 }
+.plus i { background: var(--greenbg); color: var(--green) } .plus em { color: var(--green2) }
+.minus i { background: var(--redbg); color: var(--red) }
+.fail { opacity: .55 } .fail span { text-decoration: line-through } .fail em { color: var(--red2) }
+.void { opacity: .6 } .void span { text-decoration: line-through }
+.zero { font: 600 12.5px var(--sans); background: var(--int); color: var(--blue); border-radius: 7px }
+.mem { font: 600 11.5px var(--mono); background: var(--ent); border-radius: 6px }
+.mem.new { background: var(--greenbg); color: var(--green) }
+.cnt { font: 600 12px var(--mono); border-radius: 13px; background: var(--ent); color: var(--muted) }
+.cnt.live { background: var(--slate); color: var(--slatefg) }
+.vrow { font: 12.5px var(--mono); border: 1.2px solid var(--line2); background: var(--panel); border-radius: 7px; gap: 8px }
+.vrow em { font-style: normal; font-weight: 700; color: var(--blue) }
+.vrow.wide { font-size: 15px }
+.fact { justify-content: flex-start; padding: 0 12px; font: 12.5px var(--mono); border: 1.2px solid var(--line2); background: var(--soft); border-radius: 9px }
+.bar { border-radius: 8px } .bar.red { background: var(--red2) } .bar.green { background: var(--green2) }
+.node { border: 2px solid var(--slate); background: var(--panel); border-radius: 50%; font: 700 18px var(--mono) }
+.node.src { background: var(--slate); color: var(--slatefg) }
+.list { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 6px; padding: 14px 16px; text-align: left; white-space: normal; font: 15px/1.45 var(--sans); border: 1.2px solid var(--line2); background: var(--panel); border-radius: 14px }
+.list h4 { margin: 0 0 2px; font: 400 21px ui-serif, Georgia, serif }
+.list ul { margin: 0; padding-left: 18px } .list li { margin-bottom: 9px }
+.comp { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; padding: 12px 14px; text-align: left; font: 14px/1.35 var(--sans); border: 1.2px solid var(--line2); background: var(--panel); border-radius: 12px }
+.comp b { font: 700 11.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted) }
+.comp.flash { border-color: var(--green2); box-shadow: 0 0 0 3px var(--greenbg) }
+.comp.closed { opacity: .35; border-style: dashed }
+.comp big { font: 700 30px var(--sans) }
+
+@media (max-width: 960px) {
+  .app { grid-template-columns: 1fr }
+  .side { order: 2 }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="https://day8.github.io/re-frame2-dataflow/">
+    <svg viewBox="0 0 16 16" fill="#51e5c1" aria-hidden="true"><circle cx="2" cy="5" r="2"/><circle cx="2" cy="11" r="2"/><path d="M8 5H14M8 11H14" stroke="#e9f2ff" stroke-width="4" stroke-linecap="round"/></svg>
+    re-frame2-dataflow</a>
+  <h1>How a view stays current</h1>
+  <nav aria-label="Explainers">
+    <a href="columnar-eav.html">1 · Storage</a>
+    <a href="differential-dataflow.html" aria-current="page">2 · Live views</a>
+    <a href="https://day8.github.io/re-frame2-dataflow/views/">Docs</a>
+  </nav>
+</header>
+
+<main class="app">
+  <section class="side">
+    <div class="kicker" id="kicker"></div>
+    <h2 id="title"></h2>
+    <div id="body" aria-live="polite"></div>
+    <div id="ui"></div>
+    <div class="nav">
+      <button id="back" aria-label="Previous step">←</button>
+      <button id="next" class="go">Next</button>
+      <button id="replay" title="Replay this step (R)">Replay</button>
+      <button id="play" title="Play every step in turn (P)">Play</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="hint">Use ← and → to step. Every trace is computed in the page by a miniature of the library's join pipeline.</div>
+  </section>
+  <section>
+    <div id="wrap">
+      <div id="stage" aria-hidden="true">
+        <svg id="wires" viewBox="0 0 1000 580">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7c8fa1"/></marker>
+            <marker id="ah-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#008060"/></marker>
+            <marker id="ah-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3d68dd"/></marker>
+          </defs>
+        </svg>
+      </div>
+    </div>
+    <div class="rail" id="rail"></div>
+  </section>
+</main>
+<noscript><p style="padding:0 22px">This explainer needs JavaScript. The same material is in <a href="https://day8.github.io/re-frame2-dataflow/views/">the written guide</a>.</p></noscript>
+
+<script>
+'use strict'
+// ---------------------------------------------------------------------------
+// A small declarative stage, shared with the storage explainer. Each step
+// returns every node it wants. Nodes keep their identity between steps.
+// ---------------------------------------------------------------------------
+const W = 1000, H = 580
+const $ = id => document.getElementById(id)
+const stage = $('stage'), wires = $('wires')
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+const els = new Map(), paths = new Map()
+let prev = new Map()
+
+const N = (id, x, y, w, h, t, c, o) => Object.assign({id, x, y, w, h, t, c}, o)
+const Wr = (id, x1, y1, x2, y2, c, o) => Object.assign({id, p: `M${x1},${y1}L${x2},${y2}`, c}, o)
+
+function place(el, s) {
+  el.style.transform = `translate(${s.x}px,${s.y}px)`
+  el.style.width = s.w + 'px'
+  el.style.height = s.h + 'px'
+  el.style.opacity = s.o == null ? '' : s.o
+}
+const centred = (s, on) => ({...s, x: on.x + (on.w - s.w) / 2, y: on.y + (on.h - s.h) / 2})
+// Nodes are flex boxes. Prose needs one wrapper so its inline markup stays in a single run.
+const markup = s => s.t == null ? '' : /\blbl\b/.test(s.c) ? `<span>${s.t}</span>` : String(s.t)
+
+function render(scene, instant) {
+  const nodes = scene.nodes.filter(Boolean), next = new Map(nodes.map(s => [s.id, s]))
+  stage.classList.toggle('instant', !!instant)
+  for (const s of nodes) {
+    if (els.has(s.id)) continue
+    // A new node can emerge from one that was on stage, or from one arriving in this same step.
+    const el = document.createElement('div'), origin = s.from && (prev.get(s.from) || next.get(s.from))
+    el.className = 'n ' + (s.c || '')
+    el.innerHTML = el._t = markup(s)
+    place(el, {...(origin ? centred(s, origin) : s), o: 0})
+    stage.appendChild(el)
+    els.set(s.id, el)
+  }
+  stage.getBoundingClientRect() // commit the starting positions of new nodes
+  for (const s of nodes) {
+    const el = els.get(s.id), t = markup(s)
+    el.className = 'n ' + (s.c || '')
+    if (el._t !== t) el.innerHTML = el._t = t
+    el.style.transitionDelay = (instant || still ? 0 : s.d || 0) + 'ms'
+    place(el, s)
+  }
+  for (const [id, el] of els) {
+    if (next.has(id)) continue
+    els.delete(id)
+    el.style.transitionDelay = '0ms'
+    el.style.opacity = 0
+    if (instant) el.remove(); else setTimeout(() => el.remove(), 900)
+  }
+  const want = new Map((scene.wires || []).map(w => [w.id, w]))
+  for (const [id, w] of want) {
+    let p = paths.get(id)
+    if (!p) {
+      p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      p.style.opacity = 0
+      wires.appendChild(p)
+      paths.set(id, p)
+    }
+    p.setAttribute('d', w.p)
+    p.setAttribute('class', 'w ' + (w.c || ''))
+  }
+  wires.getBoundingClientRect()
+  for (const [id, w] of want) {
+    const p = paths.get(id)
+    p.style.transitionDelay = (instant || still ? 0 : w.d || 0) + 'ms'
+    p.style.opacity = ''
+    p.style.opacity = getComputedStyle(p).opacity === '0' ? 1 : ''
+  }
+  for (const [id, p] of paths) {
+    if (want.has(id)) continue
+    paths.delete(id)
+    p.style.transitionDelay = '0ms'
+    p.style.opacity = 0
+    if (instant) p.remove(); else setTimeout(() => p.remove(), 600)
+  }
+  prev = next
+}
+
+// ---------------------------------------------------------------------------
+// A miniature of the maintainer. It follows flow.cljs and project.cljs step for
+// step: signed weights, a left index per join, the same pruning of variables
+// and support counts for distinct results. Tables are plain maps, not columns.
+// ---------------------------------------------------------------------------
+const isVar = t => typeof t === 'string' && t[0] === '?'
+const jk = x => JSON.stringify(x)
+const bkey = b => jk(Object.keys(b).sort().map(k => [k, b[k]]))
+const pick = (b, vars) => Object.fromEntries(vars.map(v => [v, b[v]]))
+const lit = v => typeof v === 'string' && v[0] !== ':' ? `"${v}"` : String(v)
+const tuple = row => `[${row.map(lit).join(' ')}]`
+
+const pat = (src, e, v, role, o) => ({src, terms: [e, v], role, ...o})
+const test = (op, x, y, role) => ({op, x, y, role})
+const compare = {'>=': (a, b) => a >= b}
+const directory = [pat('dept', '?e', ':engineering', 'find the engineers'), pat('salary', '?e', '?s', 'look up each salary'),
+  test('>=', '?s', 100000, 'keep 100,000 or more'), pat('name', '?e', '?name', 'look up each name')]
+const Q = {
+  seniors: {find: ['?e', '?name'], where: directory},
+  paid: {find: ['?e', '?name', '?s'], where: directory},
+  depts: {find: ['?dept'], where: [pat('dept', '?e', '?dept', 'every department fact'),
+    pat('salary', '?e', '?s', 'look up each salary'), test('>=', '?s', 100000, 'keep 100,000 or more')]},
+  payroll: {find: ['?dept', ['count', '?e'], ['sum', '?s']], where: [pat('dept', '?e', '?dept', 'every department fact'),
+    pat('salary', '?e', '?s', 'look up each salary')]},
+  unplaced: {find: ['?e', '?name'], where: [pat('name', '?e', '?name', 'everyone with a name'),
+    pat('office', '?e', '_', 'keep those with no office', {not: true})]},
+  headcount: {find: [['count', '?e']], where: [pat('seniors', '?e', '_', 'every row of the other view', {view: true})]},
+}
+const clauseText = c => {
+  if (c.op) return `[(${c.op} ${c.x} ${c.y})]`
+  const t = c.view ? `[(:view :${c.src}) ${c.terms.join(' ')}]` : `[${c.terms[0]} :${c.src} ${c.terms[1]}]`
+  return c.not ? `(not ${t})` : t
+}
+const findText = q => ':find ' + q.find.map(t => Array.isArray(t) ? `(${t[0]} ${t[1]})` : t).join(' ')
+
+function compile(name) {
+  const q = Q[name]
+  let bound = []
+  const steps = q.where.map(c => {
+    if (c.op) return {kind: 'expr', c, bound: [...bound]}
+    const known = t => t !== '_' && (!isVar(t) || bound.includes(t))
+    const cols = c.terms.map((t, i) => known(t) ? i : -1).filter(i => i >= 0)
+    for (const t of c.terms) if (isVar(t) && !bound.includes(t)) bound.push(t)
+    return {kind: 'pattern', c, src: c.src, terms: c.terms, not: !!c.not, cols, left: new Map(), bound: [...bound]}
+  })
+  // Drop a variable as soon as no later clause and no result column needs it.
+  const live = new Set(q.find.map(t => Array.isArray(t) ? t[1] : t))
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const keep = steps[i].bound.filter(v => live.has(v)), c = q.where[i]
+    if (keep.length !== steps[i].bound.length) steps[i].retain = keep
+    for (const t of c.op ? [c.x, c.y] : c.terms) if (isVar(t)) live.add(t)
+  }
+  const aggs = q.find.filter(Array.isArray), keys = [...new Set(q.find.filter(isVar))]
+  return {name, q, steps, text: q.where.map(clauseText), deps: [...new Set(q.where.filter(c => c.src).map(c => c.src))],
+    projection: {terms: q.find, keys, basis: aggs.length ? [...new Set([...keys, ...aggs.map(a => a[1])])] : null,
+      support: new Map(), groups: new Map(), result: []}}
+}
+
+function emit(m, b, w) {
+  if (b == null) return m
+  const k = bkey(b), n = (m.has(k) ? m.get(k).w : 0) + w
+  if (n === 0) m.delete(k); else m.set(k, {b, w: n})
+  return m
+}
+const rowsOf = (db, src) => db.tables[src] ? [...db.tables[src]] : db.views[src] || []
+const resolve = (b, t) => isVar(t) ? b[t] : t
+const leftKey = (step, b) => step.cols.map(i => resolve(b, step.terms[i]))
+const rightKey = (step, row) => step.cols.map(i => row[i])
+const candidates = (db, step, key) => rowsOf(db, step.src).filter(row => step.cols.every((c, j) => row[c] === key[j]))
+function unify(terms, b, row) {
+  let out = b
+  for (let i = 0; i < terms.length; i++) {
+    const t = terms[i]
+    if (t === '_') continue
+    if (isVar(t) && !(t in out)) out = {...out, [t]: row[i]}
+    else if (row[i] !== resolve(out, t)) return null
+  }
+  return out
+}
+function fromLeft(db, step, delta) {
+  const out = new Map()
+  for (const {b, w} of delta.values()) {
+    const rows = candidates(db, step, leftKey(step, b))
+    if (step.not) { if (!rows.length) emit(out, b, w) }
+    else for (const row of rows) emit(out, unify(step.terms, b, row), w)
+  }
+  return out
+}
+function fromRight(step, out, changes) {
+  for (const {row, w} of changes.values())
+    for (const {b, w: support} of (step.left.get(jk(rightKey(step, row))) || new Map()).values())
+      emit(out, unify(step.terms, b, row), w * support)
+  return out
+}
+// Negation compares whole snapshots, so a replacement never exposes a gap.
+function antiRight(before, after, step, out, changes) {
+  for (const k of new Set([...changes.values()].map(c => jk(rightKey(step, c.row))))) {
+    const bindings = step.left.get(k)
+    if (!bindings) continue
+    const key = JSON.parse(k), had = candidates(before, step, key).length > 0, has = candidates(after, step, key).length > 0
+    if (had !== has) for (const {b, w} of bindings.values()) emit(out, b, has ? -w : w)
+  }
+  return out
+}
+function leftIndex(index, step, delta) {
+  const next = new Map(index)
+  for (const {b, w} of delta.values()) {
+    const k = jk(leftKey(step, b)), bucket = emit(new Map(next.get(k) || []), b, w)
+    if (bucket.size) next.set(k, bucket); else next.delete(k)
+  }
+  return next
+}
+function prune(step, raw) {
+  if (!step.retain) return raw
+  const out = new Map()
+  for (const {b, w} of raw.values()) emit(out, pick(b, step.retain), w)
+  return out
+}
+
+// Project, then count the reasons for each row. Only a move between zero and
+// some support changes the visible answer.
+function project(pr, changes) {
+  if (!changes.size) return [pr, new Map()]
+  const projected = new Map(), support = new Map(pr.support), delta = new Map()
+  for (const {b, w} of changes.values()) {
+    const row = pr.basis ? pick(b, pr.basis) : pr.terms.map(t => b[t]), k = jk(pr.basis ? bkey(row) : row)
+    const n = (projected.has(k) ? projected.get(k).w : 0) + w
+    if (n) projected.set(k, {row, w: n}); else projected.delete(k)
+  }
+  for (const [k, {row, w}] of projected) {
+    const had = support.has(k) ? support.get(k).n : 0, has = had + w
+    if (has === 0) { support.delete(k); delta.set(k, {row, w: -1}) }
+    else { support.set(k, {row, n: has}); if (had === 0) delta.set(k, {row, w: 1}) }
+  }
+  let state = {...pr, support}, out = delta
+  if (!delta.size) return [state, delta]
+  if (pr.basis) {
+    // Edit each touched group once, then publish its old row with -1 and its new row with +1.
+    const edits = new Map(), groups = new Map(pr.groups)
+    for (const {row, w} of delta.values()) {
+      const key = pick(row, pr.keys), k = bkey(key), g = edits.has(k) ? edits.get(k).g : pr.groups.get(k), n = (g ? g.n : 0) + w
+      const sums = {...(g ? g.sums : {})}
+      for (const t of pr.terms) if (Array.isArray(t) && t[0] === 'sum') sums[t[1]] = (sums[t[1]] || 0) + w * row[t[1]]
+      edits.set(k, {key, g: n > 0 ? {n, sums} : null})
+    }
+    out = new Map()
+    for (const [k, {key, g}] of edits) {
+      const was = pr.groups.get(k), now = g && {...g, tuple: pr.terms.map(t => isVar(t) ? key[t] : t[0] === 'count' ? g.n : g.sums[t[1]])}
+      if (now) groups.set(k, now); else groups.delete(k)
+      if (jk(was && was.tuple) === jk(now && now.tuple)) continue
+      if (was) out.set(jk(was.tuple), {row: was.tuple, w: -1})
+      if (now) out.set(jk(now.tuple), {row: now.tuple, w: 1})
+    }
+    state = {...state, groups}
+  }
+  const gone = new Set([...out].filter(([, c]) => c.w < 0).map(([k]) => k))
+  const result = [...pr.result.filter(r => !gone.has(jk(r))), ...[...out.values()].filter(c => c.w > 0).map(c => c.row)]
+  return [{...state, result}, out]
+}
+
+// change in join = (change in left ⋈ new right) + (old left ⋈ change in right)
+function advance(before, after, plan, changes) {
+  let delta = new Map()
+  if (!before) emit(delta, {}, 1)
+  const work = [], trace = []
+  const steps = plan.steps.map((step, i) => {
+    const dr = changes[step.src], left = delta.size > 0
+    if (!left && !(dr && dr.size)) { work.push(0); trace.push({idle: true}); return step }
+    let raw, tested
+    if (step.kind === 'expr') {
+      raw = new Map()
+      tested = [...delta.values()].map(r => ({...r, ok: compare[step.c.op](resolve(r.b, step.c.x), resolve(r.b, step.c.y))}))
+      for (const r of tested) if (r.ok) emit(raw, r.b, r.w)
+    } else {
+      raw = left ? fromLeft(after, step, delta) : new Map()
+      if (dr && dr.size && step.left.size) step.not ? antiRight(before, after, step, raw, dr) : fromRight(step, raw, dr)
+    }
+    const out = prune(step, raw)
+    trace.push({dr: dr && dr.size ? dr : null, raw, tested, out})
+    work.push(out.size)
+    const next = left && step.kind === 'pattern' ? {...step, left: leftIndex(step.left, step, delta)} : step
+    delta = out
+    return next
+  })
+  const [projection, out] = project(plan.projection, delta)
+  return {plan: {...plan, steps, projection}, out, work, trace}
+}
+
+const FACTS = [[101, 'Maya', ':engineering', 120000], [102, 'Bob', ':engineering', 95000], [103, 'Nora', ':sales', 105000]]
+function base(over = []) {
+  const t = {name: new Map(), dept: new Map(), salary: new Map(), office: new Map()}
+  for (const [e, name, dept, salary] of FACTS) { t.name.set(e, name); t.dept.set(e, dept); t.salary.set(e, salary) }
+  for (const [e, a, v] of over) t[a].set(e, v)
+  return t
+}
+function begin(names, tables) {
+  const db = {tables, views: {}}, plans = {}, runs = {}
+  for (const name of names) {
+    const r = advance(null, db, compile(name), {})
+    plans[name] = r.plan
+    db.views[name] = r.plan.projection.result
+    runs[name] = {...r, name, view: db.views[name], db, same: false, load: true}
+  }
+  return {db, plans, order: names, runs}
+}
+// One transaction: net fact changes first, then each dependent view in registration order.
+function commit(state, tx) {
+  const tables = {...state.db.tables}, updates = {}
+  for (const [e, a, v] of tx) {
+    const old = tables[a].get(e)
+    if (old === v) continue
+    const table = tables[a] = new Map(tables[a]), d = updates[a] || (updates[a] = new Map())
+    if (old != null) d.set(jk([e, old]), {row: [e, old], w: -1})
+    if (v == null) table.delete(e); else { table.set(e, v); d.set(jk([e, v]), {row: [e, v], w: 1}) }
+  }
+  const db = {tables, views: {...state.db.views}}, plans = {...state.plans}, runs = {}
+  for (const name of state.order) {
+    const plan = plans[name]
+    if (!plan.deps.some(d => updates[d] && updates[d].size)) {
+      runs[name] = {name, plan, before: plan, view: db.views[name], db, tx, same: true, out: new Map(), skipped: true}
+      continue
+    }
+    const r = advance(state.db, db, plan, updates)
+    plans[name] = r.plan
+    if (r.out.size) { db.views[name] = r.plan.projection.result; updates[name] = r.out }
+    runs[name] = {...r, name, before: plan, view: db.views[name], db, tx, same: db.views[name] === state.db.views[name]}
+  }
+  return {db, plans, order: state.order, runs, tx}
+}
+
+// The edits the guided steps replay.
+const raise1 = [[102, 'salary', 105000]], raise2 = [[102, 'salary', 115000]]
+const S = {}
+S.load = begin(['seniors'], base())
+S.r1 = commit(S.load, raise1)
+S.r2 = commit(S.r1, raise2)
+S.both = commit(S.load, [[102, 'salary', 105000], [102, 'name', 'Robert']])
+S.move = commit(S.r1, [[102, 'dept', ':sales']])
+S.p2 = commit(commit(begin(['paid'], base()), raise1), raise2)
+S.d0 = begin(['depts'], base([[102, 'salary', 105000]]))
+S.d1 = commit(S.d0, [[102, 'salary', 95000]])
+S.d2 = commit(S.d1, [[101, 'salary', 90000]])
+S.pay = commit(begin(['payroll'], base()), raise1)
+S.n0 = begin(['unplaced'], base([[101, 'office', 'Sydney'], [102, 'office', 'Sydney']]))
+S.n1 = commit(S.n0, [[101, 'office', 'Perth']])
+S.n2 = commit(S.n1, [[103, 'office', 'Perth']])
+S.h1 = commit(begin(['seniors', 'headcount'], base()), raise1)
+S.h2 = commit(S.h1, raise2)
+
+// ---------------------------------------------------------------------------
+// Drawing a run of the pipeline
+// ---------------------------------------------------------------------------
+const drow = (w, text, mark) => `<i>${w > 0 ? '+' + w : '−' + -w}</i><span>${text}</span>${mark ? `<em>${mark}</em>` : ''}`
+const sign = w => 'drow ' + (w > 0 ? 'plus' : 'minus')
+function txText(tx) {
+  const e = tx[0][0]
+  if (tx.every(t => t[2] == null)) return tx.map(t => `[:db/retract ${t[0]} :${t[1]}]`).join(' ')
+  return `{:db/id ${e} ${tx.map(t => `:${t[1]} ${lit(t[2])}`).join(' ')}}`
+}
+function leftLabels(step) {
+  return [...step.left.values()].map(bucket => {
+    const key = leftKey(step, bucket.values().next().value.b)
+    return step.cols.some(i => isVar(step.terms[i])) ? key.map(lit).join(' ') : 'start'
+  })
+}
+
+function pipeline(run, o = {}) {
+  const {plan, trace, work} = run, steps = plan.steps, n = steps.length
+  const vw = o.vw || (plan.name === 'paid' ? 210 : plan.name === 'payroll' ? 260 : 180), vx = 976 - vw, w = Math.min(300, Math.floor((vx - 36 - (n - 1) * 12) / n)), X = i => 24 + i * (w + 12)
+  const T = 850, end = 300 + n * T, nodes = [], wires = [], draw = trace && o.rows !== false
+  if (o.facts) {
+    const t = run.db.tables, touched = new Set((run.tx || []).map(x => x[0]))
+    ;[...t.name.keys()].forEach((e, i) => nodes.push(N('f-' + e, 24 + i * 320, 12, 312, 34,
+      `${e} ${lit(t.name.get(e))} ${t.dept.get(e)} ${t.salary.get(e)}`, 'fact' + (touched.has(e) ? ' hit' : ''))))
+  } else nodes.push(N('tx', 24, 12, 430, 34, run.tx ? txText(run.tx) : o.banner || 'load three employees', 'shell l'))
+
+  steps.forEach((s, i) => {
+    const x = X(i), tr = draw && trace[i], on = tr && !tr.idle, d = 300 + i * T
+    nodes.push(N('st-' + i, x, 140, w, 104, '', 'stg' + (on ? ' hot' : '')), N('no-' + i, x - 8, 131, 20, 20, i + 1, 'num'),
+      N('cl-' + i, x + 10, 150, w - 16, 18, plan.text[i], 'clause l'), N('ro-' + i, x + 10, 170, w - 18, 16, s.c.role, 'role l'))
+    if (s.kind === 'pattern') nodes.push(N('src-' + i, x, 56, s.c.view ? 130 : 96, 24, (s.c.view ? 'view :' : ':') + s.src, 'key sm' + (on && tr.dr ? ' hot' : '')))
+    if (on && tr.dr) [...tr.dr.values()].forEach((c, k) =>
+      nodes.push(N(`dr-${i}-${k}`, x, 84 + k * 26, w, 22, drow(c.w, c.row.map(lit).join(' ')), sign(c.w), {from: 'tx', d: 150 + k * 120})))
+    if (!o.skeleton) {
+      const labels = s.kind === 'pattern' ? leftLabels(s) : null
+      const was = run.before && s.kind === 'pattern' ? new Set(leftLabels(run.before.steps[i])) : null
+      nodes.push(N('ml-' + i, x + 10, 194, w - 18, 14, labels ? (labels.length ? 'remembers' : 'remembers nothing yet') : 'remembers nothing', 'head l'))
+      ;(labels || []).forEach((t, k) => {
+        const fresh = was && !was.has(t)
+        nodes.push(N(`mem-${i}-${t}`, x + 10 + k * 54, 212, 50, 24, t, 'mem' + (fresh ? ' new' : ''), {d: fresh ? d + 400 : 0}))
+      })
+    }
+    wires.push(Wr('pw-' + i, x + w + 1, 192, (i < n - 1 ? X(i + 1) : vx) - 2, 192, ''))
+    if (!draw) return
+    if (!on) { nodes.push(N('ct-' + i, x, 438, w, 24, 'idle', 'cnt')); return }
+
+    // Rows arrive from the changed table above, or from the step to the left.
+    const origin = k => tr.dr ? `dr-${i}-${Math.min(k, tr.dr.size - 1)}` : i && trace[i - 1].out && trace[i - 1].out.size ? `out-${i - 1}-0` : 'tx'
+    const shown = tr.tested || [...tr.raw.values()], outs = [...tr.out.values()]
+    const vars = b => s.bound.filter(v => v in b)
+    const drops = s.retain && shown.some(r => vars(r.b).length > s.retain.length)
+    const narrows = drops && (!!tr.tested || shown.length + outs.length <= 4), brief = drops && !narrows
+    const rows = brief ? outs : shown, names = b => brief ? s.retain : vars(b)
+    let y = 272
+    if (rows.length) nodes.push(N('eh-' + i, x, 252, w, 16, (brief ? 'keep ' : '') + names(rows[0].b).join(' '), 'vars l', {d}))
+    rows.forEach((r, k) => {
+      const failed = tr.tested && !r.ok
+      nodes.push(N(`${narrows || failed ? 'raw' : 'out'}-${i}-${k}`, x, y, w, 26, drow(r.w, names(r.b).map(v => lit(r.b[v])).join(' '), tr.tested ? (r.ok ? '✓' : '✗') : ''),
+        sign(r.w) + (failed ? ' fail' : ''), {d: d + k * 120, from: origin(k)}))
+      y += 28
+    })
+    if (narrows) {
+      nodes.push(N('kp-' + i, x, y, w, 16, 'keep ' + s.retain.join(' '), 'vars l', {d: d + 350}))
+      y += 18
+      const kept = rows.filter(r => !tr.tested || r.ok)
+      if (!outs.length && kept.length) {
+        // Equal rows with opposite signs. Show them once, then show that they are gone.
+        const half = Math.floor((w - 4) / 2)
+        kept.slice(0, 2).forEach((r, k) => nodes.push(N(`void-${i}-${k}`, x + k * (half + 4), y, half, 26,
+          drow(r.w, s.retain.map(v => lit(r.b[v])).join(' ')), sign(r.w) + ' void', {d: d + 500, from: `raw-${i}-${k}`})))
+        nodes.push(N('zero-' + i, x, y + 30, w, 24, '−1 + 1 = 0 · nothing to send', 'zero', {d: d + 900}))
+      } else outs.forEach((r, k) => {
+        nodes.push(N(`out-${i}-${k}`, x, y, w, 26, drow(r.w, s.retain.map(v => lit(r.b[v])).join(' ')), sign(r.w), {d: d + 500, from: `raw-${i}-${k}`}))
+        y += 28
+      })
+    }
+    nodes.push(N('ct-' + i, x, 438, w, 24, `${work[i]} out`, 'cnt' + (work[i] ? ' live' : ''), {d: d + 600}))
+  })
+
+  // The result, with the changes that reached it.
+  const rows = [...run.view].sort((a, b) => jk(a) < jk(b) ? -1 : 1), support = plan.projection.support
+  nodes.push(N('vk', vx, 56, vw, 24, 'view :' + plan.name, 'key sm'), N('vc', vx, 84, vw, 160, '', 'stg' + (run.out.size && run.tx ? ' hot' : '')))
+  rows.forEach((row, k) => {
+    const key = jk(row), added = draw && run.out.has(key) && run.out.get(key).w > 0
+    const reasons = o.support && support.get(key) ? `<em>× ${support.get(key).n}</em>` : ''
+    nodes.push(N('vw-' + key, vx + 8, 94 + k * 30, vw - 16, 26, tuple(row) + reasons, 'vrow' + (added ? ' ok' : ''), {d: added ? end : 0}))
+  })
+  if (run.tx && draw) {
+    const outs = [...run.out.values()]
+    nodes.push(N('idn', vx, 250, vw, 16, run.same ? 'same result object' : 'new result object', 'tagline' + (run.same ? '' : ' new'), {d: end}))
+    outs.forEach((c, k) => nodes.push(N('vd-' + k, vx, 272 + k * 28, vw, 26, drow(c.w, tuple(c.row)), sign(c.w), {d: end, from: `out-${n - 1}-0`})))
+    if (!outs.length) nodes.push(N('vnone', vx, 272, vw, 60, run.skipped ? 'Its input did not change, so this view was not advanced at all.' : 'No change arrived. The view was not touched.', 'lbl note l', {d: end}))
+    if (work) nodes.push(N('sdl', vx, 420, vw, 14, ':stage-deltas', 'head l', {d: end}), N('sd', vx, 438, vw, 24, `[${work.join(' ')}]`, 'shell', {d: end}))
+  }
+  if (o.note) nodes.push(N('note', 24, 478, 952, 84, o.note, 'lbl l big', {d: draw && run.tx ? end + 200 : 0}))
+  return {nodes: nodes.concat(o.extra || []), wires}
+}
+
+// Two views in one transaction. The second reads what the first published.
+function chain(state) {
+  const a = state.runs.seniors, b = state.runs.headcount, live = !b.skipped, n = a.plan.steps.length
+  const fed = 300 + n * 350 + 500, off = live ? '' : ' off', outs = [...a.out.values()]
+  const nodes = [N('tx', 24, 12, 430, 34, txText(a.tx), 'shell l'), N('ak', 24, 60, 130, 24, 'view :seniors', 'key sm'),
+    N('av', 740, 92, 236, 68, '', 'stg' + (outs.length ? ' hot' : '')), N('avk', 740, 60, 130, 24, 'its result', 'head l'),
+    ...a.view.map((row, k) => N('ar-' + jk(row), 748, 98 + k * 30, 220, 26, tuple(row), 'vrow' + (a.out.has(jk(row)) ? ' ok' : ''), {d: a.out.has(jk(row)) ? fed - 500 : 0})),
+    N('ai', 740, 166, 236, 16, a.same ? 'same result object' : 'new result object', 'tagline' + (a.same ? '' : ' new'), {d: fed - 500}),
+    ...outs.map((c, k) => N('ad-' + k, 740, 188 + k * 28, 236, 26, drow(c.w, tuple(c.row)), sign(c.w), {d: fed - 500, from: 'cs-' + (n - 1)})),
+    outs.length ? null : N('an', 740, 188, 236, 26, 'It published nothing.', 'lbl note l', {d: fed - 500}),
+    N('bk', 24, 262, 130, 24, 'view :seniors', 'key sm' + (live ? ' hot' : off)),
+    ...(live ? [...b.trace[0].dr.values()].map((c, k) => N('bi-' + k, 24, 290 + k * 24, 300, 22, drow(c.w, c.row.map(lit).join(' ')), sign(c.w), {d: fed, from: 'ad-' + k}))
+      : [N('bi-none', 24, 290, 300, 22, 'Nothing arrived, so this view is not run.', 'lbl note l')]),
+    N('bs', 24, 318, 300, 76, '', 'stg' + (live ? ' hot' : off)), N('bn', 16, 309, 20, 20, 1, 'num' + off),
+    N('bc', 34, 328, 284, 18, b.plan.text[0], 'clause l' + off), N('br', 34, 350, 284, 16, 'every row of the other view', 'role l' + off),
+    ...(live ? [...b.trace[0].out.values()].map((r, k) => N('bo-' + k, 24, 400 + k * 28, 300, 26, drow(r.w, lit(r.b['?e'])), sign(r.w), {d: fed + 500, from: 'bi-' + k})) : []),
+    N('hk', 400, 290, 150, 24, 'view :headcount', 'key sm' + off), N('hv', 400, 318, 190, 76, '', 'stg' + (live ? ' hot' : off)),
+    ...b.view.map(row => N('hr', 408, 338, 174, 36, tuple(row), 'vrow wide' + (live ? ' ok' : off), {d: live ? fed + 1100 : 0})),
+    N('hi', 400, 400, 190, 16, live ? 'new result object' : 'same result object', 'tagline' + (live ? ' new' : ''), {d: live ? fed + 1100 : 0}),
+    ...[...b.out.values()].map((c, k) => N('hd-' + k, 610, 318 + k * 28, 130, 26, drow(c.w, tuple(c.row)), sign(c.w), {d: fed + 1100, from: 'bo-0'})),
+    N('sl', 790, 290, 186, 14, ':stage-deltas', 'head l'),
+    N('sa', 790, 312, 186, 26, `:seniors [${a.work.join(' ')}]`, 'shell', {d: fed - 500}),
+    N('sb', 790, 344, 186, 26, live ? `:headcount [${b.work.join(' ')}]` : ':headcount not run', live ? 'shell' : 'cnt', {d: live ? fed + 1100 : 0}),
+    N('note', 24, 478, 952, 84, live ? 'The row that left <code>:seniors</code> arrives at the next view from above, exactly like a change to a table of facts.'
+      : 'An edit that dies early upstream costs the views downstream nothing.', 'lbl l big', {d: live ? fed + 1300 : 0})]
+  const wires = [Wr('cw-end', n * 178 + 12, 122, 738, 122, ''), Wr('hw', 326, 356, 398, 356, live ? '' : 'dash'),
+    {id: 'feed', p: 'M738,201C560,201 89,196 89,259', c: live ? 'g' : 'dash', d: live ? fed - 200 : 0}]
+  a.plan.steps.forEach((s, i) => {
+    const x = 24 + i * 178, on = !a.trace[i].idle
+    nodes.push(N('cs-' + i, x, 92, 166, 60, '', 'stg' + (on ? ' hot' : '')), N('cn-' + i, x - 8, 83, 20, 20, i + 1, 'num'),
+      N('cc-' + i, x + 8, 102, 154, 18, a.plan.text[i], 'clause sm l'), N('cr-' + i, x + 8, 124, 154, 16, s.c.role, 'role l'),
+      N('ct-' + i, x, 160, 166, 24, on ? `${a.work[i]} out` : 'idle', 'cnt' + (a.work[i] ? ' live' : ''), {d: on ? 300 + i * 350 : 0}))
+    if (i) wires.push(Wr('cw-' + i, x - 11, 122, x - 2, 122, ''))
+  })
+  return {nodes, wires}
+}
+
+// ---------------------------------------------------------------------------
+// Steps
+// ---------------------------------------------------------------------------
+const chapters = ['The problem', 'Dataflow', 'Differences', 'Joins', 'Counting', 'Composing', 'In an app', 'Try it']
+const docs = 'https://day8.github.io/re-frame2-dataflow/'
+const num = n => n.toLocaleString('en-US')
+const queryBlock = `(def seniors
+  '[:find ?e ?name
+    :where <i>1</i><b>[?e :dept :engineering]</b>
+           <i>2</i><b>[?e :salary ?s]</b>
+           <i>3</i><b>[(>= ?s 100000)]</b>
+           <i>4</i><b>[?e :name ?name]</b>])`
+const staff = hot => FACTS.flatMap(([e, name, dept, salary], r) => [
+  N('id-' + e, 48, 66 + r * 52, 80, 42, e, 'cell e'), N('nm-' + e, 134, 66 + r * 52, 110, 42, lit(name), 'cell str'),
+  N('dp-' + e, 250, 66 + r * 52, 170, 42, dept, 'cell kw'), N('sl-' + e, 426, 66 + r * 52, 126, 42, salary, 'cell int' + (hot && e === 102 ? ' hit' : ''))])
+
+// Reachability for the recursion step. Each affected source is walked again in the final graph.
+const EDGES = [[1, 2], [1, 3], [2, 4], [3, 4]]
+function reachable(edges) {
+  const out = new Map(), pairs = []
+  for (const [a, b] of edges) out.set(a, [...(out.get(a) || []), b])
+  for (const a of out.keys()) {
+    const seen = new Set(), todo = [...out.get(a)]
+    while (todo.length) {
+      const v = todo.pop()
+      if (seen.has(v)) continue
+      seen.add(v)
+      todo.push(...(out.get(v) || []))
+    }
+    for (const b of seen) pairs.push([a, b])
+  }
+  return pairs.sort((x, y) => x[0] - y[0] || x[1] - y[1])
+}
+const without = (edges, a, b) => edges.filter(e => !(e[0] === a && e[1] === b))
+const graphs = {
+  start: {edges: EDGES, from: EDGES, edit: null},
+  cut12: {edges: without(EDGES, 1, 2), from: EDGES, edit: [1, 2, -1]},
+  cut13: {edges: without(without(EDGES, 1, 2), 1, 3), from: without(EDGES, 1, 2), edit: [1, 3, -1]},
+  back: {edges: [...without(EDGES, 1, 2), [4, 1]], from: without(EDGES, 1, 2), edit: [4, 1, 1]},
+}
+
+const sandboxEdits = [
+  ['Raise Bob', t => [[102, 'salary', t.salary.get(102) + 10000]]],
+  ['Cut Bob', t => [[102, 'salary', Math.max(60000, t.salary.get(102) - 10000)]]],
+  ['Move Bob', t => [[102, 'dept', t.dept.get(102) === ':engineering' ? ':sales' : ':engineering']]],
+  ['Rename Bob', t => [[102, 'name', t.name.get(102) === 'Bob' ? 'Robert' : 'Bob']]],
+  ['Raise and rename Bob', t => [[102, 'salary', t.salary.get(102) + 10000], [102, 'name', t.name.get(102) === 'Bob' ? 'Robert' : 'Bob']]],
+  ['Raise Nora', t => [[103, 'salary', t.salary.get(103) + 10000]]],
+  ['Move Nora', t => [[103, 'dept', t.dept.get(103) === ':engineering' ? ':sales' : ':engineering']]],
+  ['Cut Maya', t => [[101, 'salary', Math.max(60000, t.salary.get(101) - 10000)]]],
+]
+
+const frames = [
+  {ch: 0, title: 'Two raises, one list',
+    state: {guess: 'none'},
+    controls: [{key: 'guess', label: 'Which raise changes the list?', cycle: false, options: [['none', 'Not sure'], ['first', 'The first'], ['second', 'The second'], ['both', 'Both']]}],
+    body: s => `<p>A screen lists <b>engineers earning at least $100,000</b>, by ID and name. Bob is an engineer on $95,000, so today the list is just Maya.</p>
+      <p>Bob is about to get two $10,000 raises. The database changes twice. How many times does the list change?</p>
+      <p>${{none: 'Make a guess, then step through to check it.',
+        first: '<b>Right.</b> The first raise carries Bob over the line. The second changes his salary, and the list doesn’t show salaries. The rest of this page is about how the database can know that without working the list out again.',
+        second: '<b>Not quite.</b> $105,000 is already over the line, so Bob joins after the first raise. Step through to see what the second one does.',
+        both: '<b>Not quite.</b> The list shows IDs and names. After the second raise both are the same as before. Step through to see how the database notices.'}[s.guess]}</p>`,
+    scene: () => ({nodes: [
+      N('fc', 30, 24, 540, 262, '', 'card'), N('fct', 48, 38, 300, 14, 'the facts', 'head l'), ...staff(true),
+      N('r1', 48, 232, 250, 36, 'raise 1 · 95000 → 105000', 'shell'), N('r2', 304, 232, 250, 36, 'raise 2 · 105000 → 115000', 'shell'),
+      N('lc', 610, 24, 360, 262, '', 'card'), N('lct', 628, 38, 320, 14, 'the list on screen', 'head l'),
+      N('lh', 628, 62, 324, 40, 'Engineers earning at least $100,000', 'lbl l'),
+      N('l-101', 628, 112, 324, 42, '[101 "Maya"]', 'vrow wide'), N('l-102', 628, 162, 324, 42, '[102 "Bob"] &nbsp;?', 'vrow wide ghost'),
+      N('qb', 30, 306, 940, 172, queryBlock, 'qblock'),
+      N('qn', 30, 492, 940, 60, 'Read <code>:where</code> first. Repeating <code>?e</code> means the department, salary and name belong to the same employee. <code>:find</code> says what to keep.', 'lbl l note')]})},
+
+  {ch: 0, title: 'The obvious way is to ask again',
+    state: {n: '3'},
+    controls: [{key: 'n', label: 'Employees in the directory', options: [['3', '3'], ['1000', '1,000'], ['100000', '100,000']]}],
+    body: `<p>The simplest way to keep the list right is to run the query again after every edit and compare the new answer with the old one.</p>
+      <p>That costs the same whether an edit matters or not. Without an index, each run starts by scanning the department column, and that grows with the directory. Then the screen has to compare two lists to find out that nothing changed.</p>
+      <p>The alternative is to <b>keep the answer</b> and tell it only what changed. One raise is two small changes, however many people work here.</p>`,
+    scene: s => {
+      const n = +s.n, unit = 880 / Math.max(n, 2)
+      return {nodes: [
+        N('t1', 40, 40, 700, 26, '<b>Ask again after every edit</b>', 'lbl l big'), N('c1', 40, 70, 700, 22, '(d/q seniors db)', 'clause l'),
+        N('b1', 40, 104, Math.max(6, n * unit), 46, '', 'bar red'),
+        N('b1l', 40, 158, 900, 24, `Scans the department column. <b>${num(n)}</b> values on every edit, plus a salary for each engineer.`, 'lbl l note'),
+        N('b1n', 40, 184, 900, 24, 'Builds a new result set each time, which the screen then compares with the old one.', 'lbl l note'),
+        N('t2', 40, 270, 700, 26, '<b>Keep the answer and feed it the change</b>', 'lbl l big'), N('c2', 40, 300, 700, 22, '(d/view db :seniors)', 'clause l'),
+        N('b2', 40, 334, Math.max(6, 2 * unit), 46, '', 'bar green'),
+        N('b2l', 40, 388, 900, 24, 'Receives <b>2</b> signed changes for a raise, whatever the size of the directory.', 'lbl l note'),
+        N('b2n', 40, 414, 900, 24, 'Hands back the very same result object when the answer has not changed.', 'lbl l note'),
+        N('cv', 40, 492, 920, 50, 'The bars count values read or changes received. The real cost of each depends on the query. What matters is what it grows with.', 'lbl l note')]}
+    }},
+
+  {ch: 1, title: 'A query is a pipeline',
+    body: `<p>Look at the four clauses under <code>:where</code>. Each one is a small job. Find the engineers. Look up a salary for each. Keep the large ones. Look up a name for each survivor.</p>
+      <p>Line the jobs up and connect them, and the query becomes a <b>dataflow</b>. Rows enter at the left and what comes out at the right is the answer.</p>
+      <p>Three of the steps read a table of facts from above. The test in the middle reads nothing. It only looks at the rows passing through.</p>`,
+    scene: () => pipeline(S.load.runs.seniors, {skeleton: true, rows: false, banner: '(d/materialise db :seniors seniors)',
+      extra: [N('qb', 150, 290, 700, 172, queryBlock, 'qblock'),
+        N('qn', 150, 474, 700, 50, 'The numbers match the steps above. Clause order is the step order.', 'lbl note')]})},
+
+  {ch: 1, title: 'Loading sends every fact through once',
+    body: `<p>Building the view runs the pipeline once over all the facts. Watch the rows thin out.</p>
+      <p>Two engineers come out of step 1. Step 2 attaches a salary to each. Step 3 lets Maya through and stops Bob. Once the test is done nobody needs <code>?s</code> again, so the step <b>drops it</b> and passes on only the ID.</p>
+      <p>Step 4 looks up one name, and one row reaches the view. So far this is just a query. The difference is in what the steps keep.</p>`,
+    scene: () => pipeline(S.load.runs.seniors, {note: 'Each row carries a count, shown in the coloured box. <b>+1</b> means “one more of this row”. Loading is nothing but +1s.'})},
+
+  {ch: 1, title: 'What each step remembers',
+    body: `<p>A join step keeps an <b>index of the rows that reached it from the left</b>, keyed by the variable it joins on. That's the memory that makes updates cheap.</p>
+      <p>Look at step 2. It remembers both engineers, <b>including Bob</b>, who isn't on the list. If Bob's salary changes, this step already knows he's an engineer. Nobody has to look at the department table again.</p>
+      <p>Step 4 remembers only the IDs that passed the test. The test itself remembers nothing. The view keeps each row with a count of the reasons for it.</p>`,
+    scene: () => pipeline(S.load.runs.seniors, {rows: false, extra: [
+      N('m0', 24, 262, 181, 70, 'The single starting point every query begins from.', 'lbl note l'),
+      N('m1', 217, 262, 181, 90, '<b>Every engineer</b>, keyed by ID. Bob is here even though he is not on the list.', 'lbl l'),
+      N('m2', 410, 262, 181, 70, 'A test needs no memory.', 'lbl note l'),
+      N('m3', 603, 262, 181, 70, 'The IDs that passed the test.', 'lbl note l'),
+      N('m4', 796, 262, 180, 90, 'Each row, with how many reasons support it.', 'lbl note l')],
+      note: 'These indexes are the price of a maintained view. They take memory, and they are why a later edit can be handled by itself.'})},
+
+  {ch: 2, title: 'An edit is a pair of signed facts',
+    body: `<p>Now give Bob his first raise. A transaction doesn't hand the views a new database to search. It hands them the <b>difference</b>.</p>
+      <p>Replacing a salary is two changes. Take away one copy of the old fact, <code>−1</code>. Add one copy of the new fact, <code>+1</code>. Facts that stay the same contribute nothing, so <code>:name</code> and <code>:dept</code> are silent.</p>
+      <p>You can read the same pair from the transaction report.</p>
+      <pre>(get-in (d/with db0 tx) [:changes :salary])
+;; => {[102 95000] -1, [102 105000] 1}</pre>`,
+    scene: () => ({nodes: [
+      N('tx', 30, 26, 420, 38, '{:db/id 102 :salary 105000}', 'shell l'),
+      N('tc', 30, 96, 400, 300, '', 'card'), N('k', 48, 110, 110, 30, ':salary', 'key'), N('kn', 170, 110, 240, 30, 'the EV table for salaries', 'lbl note l'),
+      N('he', 48, 156, 90, 16, 'E', 'head'), N('hv', 146, 156, 130, 16, 'V', 'head'),
+      ...FACTS.flatMap(([e, , , salary], r) => [N('e-' + e, 48, 180 + r * 62, 90, 46, e, 'cell e'),
+        e === 102 ? N('old', 146, 180 + r * 62, 130, 46, salary, 'cell int bad') : N('v-' + e, 146, 180 + r * 62, 130, 46, salary, 'cell int')]),
+      N('new', 284, 242, 130, 46, 105000, 'cell ok', {from: 'tx', d: 500}),
+      N('cc', 500, 96, 470, 300, '', 'card'), N('ct', 518, 110, 430, 16, 'what the views are told', 'head l'),
+      N('ca', 518, 142, 110, 30, ':salary', 'key sm'),
+      N('c1', 518, 184, 300, 40, drow(-1, '[102 95000]'), 'drow minus', {from: 'old', d: 900}),
+      N('c1n', 828, 184, 130, 40, 'one fewer', 'lbl note l', {d: 900}),
+      N('c2', 518, 232, 300, 40, drow(1, '[102 105000]'), 'drow plus', {from: 'new', d: 1200}),
+      N('c2n', 828, 232, 130, 40, 'one more', 'lbl note l', {d: 1200}),
+      N('cb', 518, 300, 110, 30, ':name', 'key sm off'), N('cbn', 640, 300, 110, 30, 'no changes', 'lbl note l'),
+      N('cd', 518, 340, 110, 30, ':dept', 'key sm off'), N('cdn', 640, 340, 110, 30, 'no changes', 'lbl note l'),
+      N('nt', 30, 430, 940, 100, 'The number in the coloured box is a <b>weight</b>. Every row that travels between steps carries one. Steps add the weights of identical rows, and a row whose weights add up to zero is not sent on. That one rule does most of the work from here.', 'lbl l big', {d: 1500})],
+      wires: [Wr('w1', 434, 246, 496, 246, 'g', {d: 800})]})},
+
+  {ch: 2, title: 'First raise: one change travels to the end',
+    body: `<p>The two salary changes arrive at step 2, from above. Step 2 looks up <code>102</code> in its memory, finds Bob the engineer, and sends on one row for each change.</p>
+      <p>At step 3 the old salary fails the test and stops there, weight and all. The new salary passes. The step drops <code>?s</code> and sends on <code>+1</code> for ID 102.</p>
+      <p>Step 4 looks up a name and remembers the new ID. One row reaches the view and Bob appears. <b>Maya's row never moved.</b> Step 1 had nothing to do at all.</p>`,
+    scene: () => pipeline(S.r1.runs.seniors, {note: 'The counts under the steps are what <code>:stage-deltas</code> reports for this transaction. Step 1 is idle because no department changed.'})},
+
+  {ch: 2, title: 'Second raise: the changes cancel',
+    body: `<p>Raise Bob again, from $105,000 to $115,000. Step 2 behaves exactly as before and sends on two rows.</p>
+      <p>This time <b>both</b> salaries pass the test. Then step 3 drops <code>?s</code>, and what's left is <code>−1</code> for ID 102 and <code>+1</code> for ID 102. The same row, with weights that add up to zero.</p>
+      <p>So nothing is sent. Step 4 never runs. The view isn't touched and hands back the <b>same result object</b>, so <code>identical?</code> is true and nothing on screen needs to check anything.</p>`,
+    scene: () => pipeline(S.r2.runs.seniors, {note: 'The database changed and the answer did not. The work stopped at the first step that could tell.'})},
+
+  {ch: 2, title: 'Cancelling depends on what you ask for',
+    state: {q: 'seniors'},
+    controls: [{key: 'q', label: 'The list shows', options: [['seniors', 'ID and name'], ['paid', 'ID, name and salary']]}],
+    body: s => `<p>Why could step 3 drop the salary? Because nothing after it needs <code>?s</code>. No later clause uses it and <code>:find</code> doesn't return it.</p>
+      ${s.q === 'seniors' ? `<p>Here is the second raise again. Now add the salary to the list and replay it.</p>`
+        : `<p>Put <code>?s</code> in <code>:find</code> and the two rows are no longer equal. One says $105,000 and one says $115,000. They can't cancel, so both travel to the end and the view replaces one row with another.</p>`}
+      <p>The query is the only thing that changed. The engine works out at each step which variables are still needed, and that decides how early a change can die.</p>`,
+    scene: s => pipeline((s.q === 'seniors' ? S.r2 : S.p2).runs[s.q], {note: s.q === 'seniors'
+      ? '<code>:find ?e ?name</code> · the salary is dropped after the test, so the two changes meet and cancel.'
+      : '<code>:find ?e ?name ?s</code> · the salary is part of the answer, so both changes reach the view.'})},
+
+  {ch: 3, title: 'A change can arrive from either side',
+    body: `<p>Every join step has two inputs. Rows come in from the <b>left</b>, from the step before. Facts come in from <b>above</b>, from the step's own table. A change can arrive on either.</p>
+      <p>Move Bob to Sales. This time the change enters at step 1, from above. Step 1 sends <code>−1</code> for ID 102 to the right, and now every later step receives its change from the left.</p>
+      <p>Each step looks up what it needs for that one row, passes the <code>−1</code> along and forgets Bob. At the end the view loses a row.</p>`,
+    scene: () => pipeline(S.move.runs.seniors, {note: 'A negative weight flows exactly like a positive one. Removing an answer is not a special case.'})},
+
+  {ch: 3, title: 'Both sides at once: the join rule',
+    body: `<p>What if both inputs of a step change in the same transaction? Go back to the start, then raise Bob <b>and</b> correct his name to Robert in one edit.</p>
+      <p>Step 4 receives <code>+1</code> for ID 102 from the left and two name changes from above. It must produce <code>+1 [102 "Robert"]</code> exactly once. It must not produce Bob at all.</p>
+      <p>The rule that guarantees this has two halves. Join the <b>left changes</b> with the <b>new</b> table. Then join the <b>old</b> left memory with the <b>table changes</b>. The combination where both sides changed is counted in the first half only.</p>`,
+    scene: () => pipeline(S.both.runs.seniors, {note: `<code>change in join = (change in left ⋈ new right) + (old left ⋈ change in right)</code><br>
+      First half: +1 for 102 meets the new name, Robert. Second half: the old memory held only 101, so the name changes for 102 match nothing.`})},
+
+  {ch: 4, title: 'Weights count reasons',
+    state: {at: 'd0'},
+    controls: [{key: 'at', label: 'Then', options: [['d0', 'Start'], ['d1', 'Cut Bob’s pay'], ['d2', 'Cut Maya’s pay too']]}],
+    body: s => `<p>A different question. <i>Which departments have someone earning at least $100,000?</i> The answer shows only <code>?dept</code>, so both the ID and the salary get dropped along the way.</p>
+      ${{d0: `<p>Load it after Bob's first raise. Maya and Bob both qualify, so Engineering has <b>two reasons</b> to be in the answer. A set shows it once. The view remembers the count.</p>`,
+        d1: `<p>Cut Bob back to $95,000. A <code>−1</code> for Engineering reaches the view. The count falls from two to one. Engineering still has a reason to be there, so <b>the answer doesn't change</b>.</p>`,
+        d2: `<p>Now cut Maya to $90,000. Another <code>−1</code> arrives and the count reaches zero. Only now does the row leave the answer.</p>`}[s.at]}
+      <p>A row appears when its count rises from zero and disappears when it returns to zero. In between, changes are absorbed silently.</p>`,
+    scene: s => pipeline(S[s.at].runs.depts, {support: true, banner: 'three employees, after Bob’s first raise', note: {
+      d0: 'Step 3 drops everything but the department, and the two Engineering rows merge into one row with weight <b>+2</b>. The blue numbers are the view’s support counts.',
+      d1: 'One reason gone, one left. The view keeps the same result object.',
+      d2: 'The last reason is gone. The view reports <code>{[:engineering] -1}</code>.'}[s.at]})},
+
+  {ch: 4, title: 'Aggregates are edited, not recomputed',
+    body: `<p>Counts and sums work the same way. Here is a payroll by department, with a headcount and a total.</p>
+      <p>Bob's raise arrives as <code>−1</code> on his old row and <code>+1</code> on his new one. The Engineering group is edited in place. Its count goes down one and up one. Its sum loses 95,000 and gains 105,000.</p>
+      <p>The view then swaps the group's old row for its new one. Sales isn't read. Minimum and maximum need a little more memory, a sorted tally of values, so that removing the largest can reveal the next.</p>`,
+    scene: () => pipeline(S.pay.runs.payroll, {note: 'count 2 − 1 + 1 = 2 · sum 215000 − 95000 + 105000 = 225000. One group edited, one row replaced.'})},
+
+  {ch: 4, title: 'Negation looks before and after',
+    state: {at: 'n1'},
+    controls: [{key: 'at', label: 'Edit', options: [['n1', 'Maya moves office'], ['n2', 'Then Nora gets one']]}],
+    body: s => `<p><i>Who has no office?</i> The <code>not</code> clause keeps a row only if no matching fact exists. Maya and Bob are in Sydney, so the answer is Nora.</p>
+      ${s.at === 'n1' ? `<p>Move Maya to Perth. That's <code>−1</code> Sydney and <code>+1</code> Perth. Handled one at a time, the first would make Maya look office-less for a moment and put her on the list.</p>
+        <p>So the step doesn't treat them one at a time. It asks two questions about the whole edit. Did 101 have an office before? Does she have one after? Yes and yes, so nothing is sent.</p>`
+        : `<p>Give Nora an office. Before the edit she had none. After it she has one. The answer to the two questions differs, so the step sends <code>−1</code> and Nora leaves the list.</p>
+        <p>Only a move between having none and having some matters, the same idea as a count reaching zero.</p>`}`,
+    scene: s => pipeline(S[s.at].runs.unplaced, {note: s.at === 'n1'
+      ? 'Had an office before, has one after. A replacement never exposes a temporary gap.'
+      : 'None before, one after. That flips the test, so the row is withdrawn.'})},
+
+  {ch: 5, title: 'Views can feed views',
+    state: {at: 'h1'},
+    controls: [{key: 'at', label: 'Edit', options: [['h1', 'First raise'], ['h2', 'Second raise']]}],
+    body: s => `<p>A view's output is itself a stream of signed rows, so another view can read it as if it were a table. Here a badge counts the rows of the list.</p>
+      <pre>[:find (count ?e)
+ :where [(:view :seniors) ?e _]]</pre>
+      ${s.at === 'h1' ? `<p>The first raise adds Bob to <code>:seniors</code>. That <code>+1</code> is the headcount's input. The count goes from one to two.</p>`
+        : `<p>The second raise cancelled inside <code>:seniors</code>, so it published nothing. The headcount's input didn't change, and the engine doesn't run it at all.</p>`}
+      <p>Views are advanced in the order they were registered, each one seeing the finished changes of those before it.</p>`,
+    scene: s => chain(S[s.at])},
+
+  {ch: 5, title: 'Recursion: who can reach whom',
+    state: {at: 'start'},
+    controls: [{key: 'at', label: 'Edit', options: [['start', 'Start'], ['cut12', '1 unfollows 2'], ['cut13', 'then 1 unfollows 3'], ['back', 'or 4 follows 1']]}],
+    body: s => `<p>One more kind of view follows links as far as they go. <code>(d/closure db :reachable :follows)</code> keeps every pair where one person can reach another through one or more follows.</p>
+      ${{start: `<p>User 1 reaches 4 by two routes. The pair <code>[1 4]</code> is in the answer once.</p>`,
+        cut12: `<p>Remove one route. The engine finds every source that could reach the start of the lost link, here just user 1, and walks again from there in the new graph. 4 is still reachable through 3, so only <code>[1 2]</code> goes.</p>`,
+        cut13: `<p>Remove the other route. The fresh walk from 1 now finds nothing, so both remaining pairs for 1 are withdrawn.</p>`,
+        back: `<p>Add a link back instead. Insertions need no fresh walk. The engine extends the reach of every source that could already get to 4, and a cycle appears, so users now reach themselves.</p>`}[s.at]}
+      <p>Full differential dataflow handles loops by stamping every change with an iteration number. This library doesn't. It has this one operator for the common case and no general recursive rules.</p>`,
+    scene: s => {
+      const g = graphs[s.at], at = {1: [110, 236], 2: [330, 116], 3: [330, 356], 4: [550, 236]}
+      const before = reachable(g.from), after = reachable(g.edges), has = (ps, p) => ps.some(q => q[0] === p[0] && q[1] === p[1])
+      const added = after.filter(p => !has(before, p)), removed = before.filter(p => !has(after, p))
+      const sources = g.edit ? new Set([g.edit[0], ...before.filter(p => p[1] === g.edit[0]).map(p => p[0])]).size : 0
+      const line = ([a, b], cls, id) => {
+        const [x1, y1] = at[a], [x2, y2] = at[b], dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len
+        return Wr(id, x1 + 28 + ux * 34, y1 + 28 + uy * 34, x2 + 28 - ux * 36, y2 + 28 - uy * 36, cls)
+      }
+      const cols = after.length > 6 ? 3 : 2
+      return {
+        nodes: [...[1, 2, 3, 4].map(v => N('gv-' + v, at[v][0], at[v][1], 56, 56, v, 'node' + (v === 1 ? ' src' : ''))),
+          N('gt', 60, 40, 500, 20, ':follows · an arrow means “follows”', 'head l'),
+          N('pc', 640, 30, 330, 330, '', 'card'), N('pt', 658, 42, 300, 16, `:reachable · ${after.length} pairs`, 'head l'),
+          ...after.map((p, k) => N('rp-' + p.join('-'), 658 + (k % cols) * (cols === 3 ? 100 : 150), 70 + Math.floor(k / cols) * 44, cols === 3 ? 92 : 140, 36,
+            `[${p.join(' ')}]`, 'cell' + (has(added, p) ? ' ok' : ''), {d: has(added, p) ? 700 : 0})),
+          N('ch', 640, 380, 330, 16, 'changes to :reachable', 'head l'),
+          ...(g.edit ? (added.length + removed.length <= 3
+            ? [...removed.map(p => [p, -1]), ...added.map(p => [p, 1])].map(([p, w], k) => N('rc-' + k, 640 + k * 112, 404, 104, 34, drow(w, `[${p.join(' ')}]`), sign(w), {d: 900}))
+            : [N('rc-0', 640, 404, 330, 34, drow(1, `${added.length} new pairs`), 'drow plus', {d: 900})])
+            : [N('rc-0', 640, 404, 330, 34, 'none yet', 'lbl note l')]),
+          N('gs', 60, 470, 910, 60, g.edit ? `Sources scheduled: <b>${sources}</b>. ${g.edit[2] < 0 ? 'A lost link needs a fresh walk from each, through the graph as it is after the edit.' : 'A new link only extends what each could already reach.'}`
+            : 'The engine keeps three maps: direct links, who each source can reach, and who can reach each destination.', 'lbl l big', {d: g.edit ? 1100 : 0})],
+        wires: [...g.edges.map(e => line(e, g.edit && g.edit[2] > 0 && e[0] === g.edit[0] && e[1] === g.edit[1] ? 'g' : '', 'ge-' + e.join('-'))),
+          ...(g.edit && g.edit[2] < 0 ? [line(g.edit, 'cut', 'gx-' + g.edit.join('-'))] : [])]}
+    }},
+
+  {ch: 6, title: 'A subscription can own the view',
+    state: {at: 'sub'},
+    controls: [{key: 'at', label: 'What happens', options: [['sub', 'Both subscribe'], ['r1', 'First raise'], ['r2', 'Second raise'], ['c1', 'List closes'], ['c2', 'Badge closes']]}],
+    body: s => `<p>In re-frame2 you don't have to name a view at all. Register the query as a subscription and the view lives exactly as long as something is reading it.</p>
+      <pre>(rf/init! (live/adapter adapter))
+
+(rf/reg-sub ::seniors
+  (live/query [:directory] seniors))</pre>
+      <p>${{sub: 'A list and a badge subscribe. The first read builds one pipeline. Both components share it.',
+        r1: 'The event handler only stores a new database. The pipeline is advanced with the two salary changes, and both readers are told.',
+        r2: 'The changes cancel inside the pipeline. The readers are handed the same object, so there is <b>no notification</b> and nothing re-renders.',
+        c1: 'The list goes away. The badge is still reading, so the pipeline stays.',
+        c2: 'The last reader leaves and the pipeline is released with its indexes. The database in app-db is untouched, so undo never reopens a subscription.'}[s.at]}</p>`,
+    scene: s => {
+      const i = ['sub', 'r1', 'r2', 'c1', 'c2'].indexOf(s.at), bob = i >= 1, plan = i < 4
+      const rows = bob ? ['[101 "Maya"]', '[102 "Bob"]'] : ['[101 "Maya"]']
+      return {
+        nodes: [i === 1 || i === 2 ? N('ev', 30, 22, 300, 36, `[:pay/raise 102 10000]`, 'shell l') : null,
+          N('adb', 30, 90, 230, 250, '', 'card'), N('adbt', 48, 102, 200, 16, 'app-db', 'head l'),
+          N('adk', 48, 134, 130, 30, ':directory', 'key sm'), N('dbv', 48, 180, 194, 50, ['db0', 'db1', 'db2', 'db2', 'db2'][i], 'root'),
+          N('adn', 48, 246, 200, 70, 'Only the database is stored here. No view, no query.', 'lbl note l'),
+          N('sub', 330, 90, 320, 250, '', plan ? 'stg hot' : 'stg off'), N('subt', 348, 102, 290, 16, '[::seniors] · live/query', 'head l'),
+          ...(plan ? [...[0, 1, 2, 3].map(k => N('ps-' + k, 348 + k * 72, 132, 64, 40, k + 1, 'stg hot')),
+            N('pl', 348, 180, 290, 20, 'one shared pipeline, with its indexes', 'lbl note l'),
+            ...rows.map((r, k) => N('sr-' + k, 348, 214 + k * 40, 200, 32, r, 'vrow' + (i === 1 && k === 1 ? ' ok' : ''), {d: i === 1 ? 600 : 0})),
+            N('sid', 348, 302, 290, 20, i === 2 ? 'identical? true · same object as before' : i === 1 ? 'new result object' : '', 'tagline' + (i === 1 ? ' new' : ''))]
+            : [N('pl', 348, 190, 290, 50, 'Released. A later subscriber starts again from the current facts.', 'lbl note l')]),
+          N('list', 730, 60, 240, 150, `<b>List</b>${i < 3 ? (bob ? 'Maya<br>Bob' : 'Maya') : 'closed'}`, 'comp' + (i === 1 ? ' flash' : i >= 3 ? ' closed' : ''), {d: 0}),
+          N('badge', 730, 240, 240, 110, `<b>Badge</b>${i < 4 ? `<big>${bob ? 2 : 1}</big>` : 'closed'}`, 'comp' + (i === 1 ? ' flash' : i >= 4 ? ' closed' : '')),
+          N('st', 30, 400, 940, 120, ['Two readers, one pipeline. The second subscriber adds no work.',
+            'Database changed · pipeline advanced · <b>2 readers notified</b>',
+            'Database changed · pipeline advanced · <b>0 readers notified</b>',
+            'One reader left. Nothing is rebuilt.', 'No readers left. Nothing is kept.'][i], 'lbl l big')],
+        wires: [Wr('wa', 262, 205, 327, 205, plan ? 'b' : 'dash'),
+          ...(i < 3 ? [Wr('wl', 652, 180, 727, 140, i === 1 ? 'g' : '')] : []), ...(i < 4 ? [Wr('wb', 652, 250, 727, 290, i === 1 ? 'g' : '')] : [])]}
+    }},
+
+  {ch: 6, title: 'What it costs, and what is borrowed',
+    body: `<p>A maintained view isn't free. It costs more to build than one query, each join keeps an index, and every write advances the views that depend on it before it returns. For a question you ask once, use <code>d/q</code>.</p>
+      <p>It pays when a result stays on screen through many edits. The <a href="${docs}performance/">performance guide</a> works out where the break-even falls for one directory.</p>
+      <p>The ideas come from differential dataflow, kept small. Everything here happens inside one synchronous transaction in one browser tab.</p>
+      <p>Read more in <a href="${docs}views/">Differential dataflow</a> and <a href="${docs}queries/#how-the-maintainer-works">How the maintainer works</a>, or go back to <a href="columnar-eav.html">how the facts are stored</a>.</p>`,
+    scene: () => {
+      const lists = [
+        ['Borrowed', ['Changes are rows with a signed count.', 'Each step passes on only its own net change.', 'Joins keep indexes between edits.', 'The two-part rule for a changed join.', 'An answer row appears and disappears as its count leaves and returns to zero.']],
+        ['Left out', ['Timestamps. Full differential dataflow orders changes in time and across loop iterations.', 'General recursion. There is one reachability operator instead.', 'Parallel workers and progress tracking.']],
+        ['The costs', ['Building a view takes longer than answering once.', 'Every join step keeps an index of the rows that reached it.', 'A write does the views’ work before it returns.', 'Old database values keep their old view state alive.']]]
+      return {nodes: lists.map(([h, items], i) => N('ls-' + i, 30 + i * 318, 40, 304, 420,
+        `<h4>${h}</h4><ul>${items.map(t => `<li>${t}</li>`).join('')}</ul>`, 'list', {d: i * 250})).concat(
+        [N('ln', 30, 480, 940, 60, 'Signed counts, cancelling, remembered joins. Those three ideas are the whole of the two-raise example.', 'lbl l big', {d: 900})])}
+    }},
+
+  {ch: 7, title: 'Run it yourself',
+    state: {q: 'seniors', sim: null, run: null},
+    controls: [
+      {key: 'q', label: 'Query', cycle: false, change: s => { s.sim = null }, options: [['seniors', 'ID and name'], ['paid', 'With salary'], ['depts', 'Departments'], ['payroll', 'Payroll']]},
+      {type: 'actions', label: 'Edit the facts', actions: [...sandboxEdits.map(([text, f]) => [text, s => { s.sim = commit(s.sim, f(s.sim.db.tables)) }]), ['Reset', s => { s.sim = null }]]}],
+    body: s => {
+      const run = s.sim && s.sim.runs[s.q]
+      return `<p>The same miniature engine, with nothing scripted. Pick a query, press an edit and watch where the change stops.</p>
+        <pre>[${findText(Q[s.q])}
+ :where ${Q[s.q].where.map(clauseText).join('\n        ')}]</pre>
+        <p>${!run || run.load ? 'Try raising Bob twice. Then switch to <b>With salary</b> and do it again.'
+          : run.skipped ? `<code>${txText(run.tx)}</code> changed nothing this view depends on.`
+          : `<code>${txText(run.tx)}</code> · stage deltas <code>[${run.work.join(' ')}]</code> · ${run.out.size ? `${run.out.size} change${run.out.size > 1 ? 's' : ''} to the view` : 'the view kept its result object'}.`}</p>`
+    },
+    scene: s => {
+      if (!s.sim) s.sim = begin([s.q], base())
+      const run = s.sim.runs[s.q]
+      return pipeline(run, {facts: true, rows: !run.load, support: s.q === 'depts',
+        note: run.load ? 'The view is loaded and waiting. The three employees are along the top.' : null})
+    }},
+]
+
+// ---------------------------------------------------------------------------
+// Stepping, controls and layout
+// ---------------------------------------------------------------------------
+let cur = -1, playing = false, timer = 0
+const sceneOf = i => frames[i].scene(frames[i].state || {})
+const bodyOf = f => typeof f.body === 'function' ? f.body(f.state) : f.body
+
+function drawControls(f) {
+  const ui = $('ui')
+  ui.innerHTML = ''
+  for (const c of f.controls || []) {
+    const box = document.createElement('div'), label = document.createElement('span')
+    box.className = 'ctl'
+    label.className = 'ctl-l'
+    label.textContent = c.label
+    box.append(label)
+    for (const [value, text] of c.options || c.actions) {
+      const b = document.createElement('button'), on = c.options && f.state[c.key] === value
+      b.className = 'seg' + (on ? ' on' : '') + (c.actions ? ' act' : '')
+      b.textContent = c.actions ? value : text
+      if (c.options) b.setAttribute('aria-pressed', on)
+      b.onclick = () => {
+        stop()
+        if (c.actions) { text(f.state); refresh() } else choose(f, c, value)
+      }
+      box.append(b)
+    }
+    ui.append(box)
+  }
+}
+function choose(f, c, value) {
+  f.state[c.key] = value
+  if (c.change) c.change(f.state)
+  drawControls(f)
+  refresh()
+}
+// Build the scene first. A step may prepare state that its text then describes.
+function refresh() {
+  const f = frames[cur], scene = sceneOf(cur)
+  $('body').innerHTML = bodyOf(f)
+  render(scene)
+}
+
+function show(i, how) {
+  i = Math.max(0, Math.min(frames.length - 1, i))
+  const f = frames[i]
+  if (how === 'replay' && i > 0) { render(sceneOf(i - 1), true); stage.getBoundingClientRect() }
+  cur = i
+  render(sceneOf(i), how === 'instant')
+  $('kicker').textContent = `${f.ch + 1} · ${chapters[f.ch]}`
+  $('title').textContent = f.title
+  $('body').innerHTML = bodyOf(f)
+  drawControls(f)
+  $('back').disabled = i === 0
+  $('next').disabled = i === frames.length - 1
+  $('count').textContent = `${i + 1} / ${frames.length}`
+  document.querySelectorAll('.dot').forEach((d, j) => {
+    d.classList.toggle('on', j === i)
+    d.classList.toggle('done', j < i)
+    if (j === i) d.setAttribute('aria-current', 'step'); else d.removeAttribute('aria-current')
+  })
+  document.querySelectorAll('.ch').forEach((c, j) => c.classList.toggle('on', j === f.ch))
+  history.replaceState(null, '', '#' + (i + 1))
+  if (playing) schedule()
+}
+
+// While playing, visit each option of a step before moving on.
+function schedule() {
+  clearTimeout(timer)
+  const f = frames[cur], c = (f.controls || []).find(c => c.options && c.cycle !== false)
+  const at = c ? c.options.findIndex(o => o[0] === f.state[c.key]) : -1
+  timer = setTimeout(() => {
+    if (c && at < c.options.length - 1) { choose(f, c, c.options[at + 1][0]); schedule() }
+    else if (cur < frames.length - 1) show(cur + 1)
+    else stop()
+  }, 8500)
+}
+function stop() {
+  playing = false
+  clearTimeout(timer)
+  $('play').textContent = 'Play'
+}
+function toggle() {
+  if (playing) return stop()
+  playing = true
+  $('play').textContent = 'Pause'
+  if (cur === frames.length - 1) show(0); else schedule()
+}
+
+function fit() {
+  const wrap = $('wrap'), wide = matchMedia('(min-width: 961px)').matches
+  const room = wide ? innerHeight - wrap.getBoundingClientRect().top - scrollY - 70 : Infinity
+  const k = Math.max(.36, Math.min(wrap.clientWidth / W, Math.max(room, 330) / H, 1.4))
+  stage.style.transform = `scale(${k})`
+  wrap.style.height = H * k + 'px'
+  wrap.style.maxWidth = W * k + 'px'
+}
+
+const rail = $('rail')
+chapters.forEach((name, c) => {
+  const group = document.createElement('div'), label = document.createElement('span')
+  group.className = 'ch'
+  label.textContent = name
+  group.append(label)
+  frames.forEach((f, i) => {
+    if (f.ch !== c) return
+    const dot = document.createElement('button')
+    dot.className = 'dot'
+    dot.title = f.title
+    dot.setAttribute('aria-label', `Step ${i + 1}. ${f.title}`)
+    dot.onclick = () => { stop(); show(i) }
+    group.append(dot)
+  })
+  rail.append(group)
+})
+
+$('next').onclick = () => { stop(); show(cur + 1) }
+$('back').onclick = () => { stop(); show(cur - 1) }
+$('replay').onclick = () => { stop(); show(cur, 'replay') }
+$('play').onclick = toggle
+addEventListener('keydown', e => {
+  if (e.target.matches('input, a') || e.metaKey || e.ctrlKey || e.altKey) return
+  const k = e.key
+  if (k === 'ArrowRight' || k === 'PageDown') { stop(); show(cur + 1) }
+  else if (k === 'ArrowLeft' || k === 'PageUp') { stop(); show(cur - 1) }
+  else if (k === 'Home') { stop(); show(0) }
+  else if (k === 'End') { stop(); show(frames.length - 1) }
+  else if (k === 'r' || k === 'R') { stop(); show(cur, 'replay') }
+  else if (k === 'p' || k === 'P') toggle()
+  else return
+  e.preventDefault()
+})
+addEventListener('resize', fit)
+addEventListener('hashchange', () => { const i = parseInt(location.hash.slice(1), 10) - 1; if (i !== cur && i >= 0) show(i) })
+
+fit()
+show(Math.max(0, (parseInt(location.hash.slice(1), 10) || 1) - 1), 'instant')
+</script>
+</body>
+</html>

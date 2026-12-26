@@ -15,10 +15,12 @@ nav = [
     { "Reverse indexes" = "indexes.md" },
     { "Columnar storage" = "storage.md" },
     { "WebAssembly SIMD" = "simd.md" },
+    { "Animated: rows to vectors" = "explainer/columnar-eav.html" },
   ] },
   { "Differential dataflow" = [
     { "How a view stays current" = "views.md" },
     { "Browser playground" = "playground.md" },
+    { "Animated: a change in motion" = "explainer/differential-dataflow.html" },
   ] },
   { "re-frame2 (optional)" = [
     { "Shared subscriptions" = "re-frame2.md" },
