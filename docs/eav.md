@@ -1,60 +1,125 @@
+---
+hide:
+  - toc
+  - path
+---
+
 # EAV and Datalog
 
-Already familiar with EAV and Datalog? [Skip to EV per A](tour.md)
-to see how Dataflow stores the facts.
+*Already comfortable with EAV and Datalog? Feel free to skip this page.*
 
-**Which engineers earn at least $100,000?** With three employees you can
-answer by eye. Let's turn that question into a Datalog query, one step at
-a time.
+**Which engineers earn at least $100,000?** Return each
+employee's ID and name. Leave salaries out of the result.
 
-## EAV
+Pick a name, department or salary to see how Dataflow records it.
 
-Start with a staff directory, one row per employee. Follow Bob's salary
-in green. Each cell gives us a fact made of three parts.
+<div id="staff" markdown="1">
 
-| Entity (E) | Attribute (A) | Value (V) |
-| --- | --- | --- |
-| Who is it about? | What do we know about them? | What's the answer? |
-| `102` | `:salary` | `95000` |
+| ID | Name | Department | Salary |
+| ---: | --- | --- | ---: |
+| 101 | Maya | Engineering | $120,000 |
+| 102 | Bob | Engineering | $95,000 |
+| 103 | Nora | Sales | $105,000 |
 
-![Three employee rows become nine EAV facts. Bob's row becomes three facts with ID 102, one each for his name, department and salary.](row-to-eav.svg)
+</div>
 
-Read `[102 :salary 95000]` as “employee 102 earns $95,000”.
-The colon marks a **keyword**, a name like `:salary` or `:dept`.
-The same entity ID ties Bob's name, department and salary together.
+Maya qualifies. Bob works in Engineering but earns too little. Nora earns
+enough but works in Sales. Both are useful checks on our answer.
 
-Our three employees give us nine facts. If we don't know someone's
-salary, we can leave that fact out. If a person belongs to several
-teams, we can record a separate fact for each team.
+## One cell, one fact { #eav }
 
-## From a fact to a question
+“Employee 102 earns $95,000.” In Dataflow that sentence becomes
+`[102 :salary 95000]`.
 
-Datalog lets us ask questions by matching patterns. Start with a fact
-and replace the part you want to find with a **variable**. Its name
-starts with `?`.
+* **Entity** — which thing? `102` identifies Bob, even if someone else
+  has the same name.
+* **Attribute** — which property? `:salary` is the column heading,
+  written as a *keyword*. The colon is part of the keyword.
+* **Value** — what's in the cell? `95000` is a number. The dollar sign
+  and comma are just for display.
 
-| Pattern | Question | Answer |
-| --- | --- | --- |
-| `[102 :salary ?pay]` | What does Bob earn? | `95000` |
-| `[?e :salary 95000]` | Who earns $95,000? | `102` |
-| `[?e :salary ?pay]` | Who earns what? | One ID and amount for each employee |
+That's **entity–attribute–value**, or **EAV**. Each pair of square brackets
+groups the three parts of a fact. Bob's row gives us three facts, all
+with the same ID.
 
-Let's find the engineers. Read **`:where`** first. It gives the pattern
-to match. Then read **`:find`** to see which values to return.
+```edn
+[102 :name   "Bob"]
+[102 :dept   :engineering]
+[102 :salary 95000]
+```
+
+`"Bob"` is a string. `:engineering` is a keyword, a convenient label for a
+department. Try writing Nora's department as a fact before selecting it
+in the table. You should get `[103 :dept :sales]`.
+
+## Ask for the part you don't know
+
+Suppose you know Bob's ID and want his salary. Take the fact you just
+read and put a variable where the answer belongs. Text after `;` is a comment.
+
+```edn
+[102 :salary 95000]    ; a fact
+[102 :salary ?pay]     ; a pattern
+```
+
+**Datalog** is a query language. You describe the patterns that must
+match together. A name beginning with `?` stands for a value to be found.
+Read `:where` first. It gives the pattern to match against the facts.
+Then read `:find` to see which values come back.
+
+<div class="df-lab" id="pay" data-label="Find a salary" data-try="Try 103" data-from="102" data-to="103" markdown="1">
+
+```edn
+[:find ?pay
+ :where [102 :salary ?pay]]
+```
+
+</div>
+
+The answer is `#{[95000]}`. The outer `#{…}` means a **set** of distinct
+rows, in no particular order. The inner `[95000]` is one row with one
+column. Each editor runs independently in your browser with the facts introduced
+so far. Edit the query directly or try the suggested change. **Reset**
+restores that editor's starting query.
+
+**Change `102` to `103`.** Which fact supplied the new answer?
+Matching `[103 :salary 105000]` gives `?pay` the value `105000`.
+Giving a variable a value is called **binding** it. Open **See the matches**
+to inspect the bindings after each pattern or test in `:where`.
+
+## Find the engineers
+
+Now we know the value, `:engineering`, and want the employee IDs.
+Move the variable to the first position. We'll call it `?e` for
+“employee”. You could use `?employee` instead, as long as you change
+both occurrences.
+
+<div class="df-lab" id="engineers" data-label="Find employee IDs" data-try="Try :sales" data-from=":engineering" data-to=":sales" markdown="1">
 
 ```edn
 [:find ?e
  :where [?e :dept :engineering]]
 ```
 
-The answer is `#{[101] [102]}`. The `#{…}` means a set of distinct rows,
-in no particular order. Each row has just one value because we asked
-only for `?e`, the employee ID.
+</div>
 
-## Link facts by repeating a variable
+For Engineering, two facts match. Each gives us a different binding for `?e`.
 
-How do we get the names of those engineers? Add a pattern for the name
-and put `?name` in the result.
+| Matching fact | Binding |
+| --- | --- |
+| `[101 :dept :engineering]` | `?e = 101` |
+| `[102 :dept :engineering]` | `?e = 102` |
+
+The answer is `#{[101] [102]}`. Try `:sales` instead. Only Nora's ID,
+`103`, should come back. How do we put the right name beside each ID?
+
+## Match each ID to the right name
+
+Add a second pattern for the name. **Use the same variable `?e` in both
+patterns.** Wherever that variable appears in one match, its value must
+be the same.
+
+<div class="df-lab" id="names" data-label="Join IDs to names" data-try="Try ?other" data-from="?e :name" data-to="?other :name" markdown="1">
 
 ```edn
 [:find ?e ?name
@@ -63,92 +128,221 @@ and put `?name` in the result.
  [?e :name ?name]]
 ```
 
-This gives us `#{[101 "Maya"] [102 "Bob"]}`. Repeating `?e` means it
-must have the **same value** in both patterns. For example, once
-`?e` is `102`, the second pattern becomes `[102 :name ?name]`.
-Only Bob's name matches. This is a **join**.
+</div>
+
+For Bob, the department fact fixes `?e` at `102`. The second pattern
+effectively becomes `[102 :name ?name]`, so only `"Bob"` fits. This is
+a **join**. The two rows are `[101 "Maya"]` and `[102 "Bob"]`.
+
+**Break the join.** How many rows would you get if the last `?e` were
+`?other` instead? Try it. Look for `[102 "Nora"]` in the result.
+
+<details markdown="1">
+<summary>How did Nora get Bob's ID?</summary>
+
+The first pattern still finds two engineers. The second can now pick
+any of the three names for **each** engineer. That makes six pairs.
+`[102 "Nora"]` means 102 is an engineer and *someone* is named Nora.
+Both statements are true. The error is in the pairing.
+
+Open **See the matches** under the query. In that row you'll see
+`?e = 102` and `?other = 103`. Restore `?e` in the name pattern to
+require that the two facts describe the same person.
+
+</details>
 
 ## Filter by salary
 
-Add a third pattern to bind each engineer's salary to `?s`.
-The expression `[(>= ?s 100000)]` is a **predicate**. It keeps a match
-only when the comparison is true. We can test `?s` without
-including it in `:find`.
+Match each engineer's salary with `[?e :salary ?pay]`. Then test it
+with `[(>= ?pay 100000)]`. The operator goes first, so read this as
+“is pay greater than or equal to 100,000?” A test that keeps or rejects
+a match is called a **predicate**.
 
-<div id="live-query" markdown="1">
+<div class="df-lab" id="live-query" data-label="Find qualifying engineers" data-try="Try 95000" data-from="100000" data-to="95000" markdown="1">
 
 ```edn
 [:find ?e ?name
  :where
  [?e :dept :engineering]
- [?e :salary ?s]
- [(>= ?s 100000)]
+ [?e :salary ?pay]
+ [(>= ?pay 100000)]
  [?e :name ?name]]
 ```
 
 </div>
 
-<div id="query-controls" hidden>
-  <div class="df-query-bar">
-    <label for="query-text">Live Datalog query</label>
-    <button type="button">Reset</button>
-  </div>
-  <textarea id="query-text" rows="6" maxlength="1024" spellcheck="false" autocorrect="off" autocapitalize="off" aria-describedby="query-help"></textarea>
-  <div class="df-answer" role="status" aria-atomic="true"><strong>Result</strong><samp></samp></div>
-  <small id="query-help">Edit to see the result change. The query runs in your browser on these three employees.</small>
+The answer is `#{[101 "Maya"]}`. Open **See the matches** and find the
+line where Bob drops out. Nora never got past the department pattern.
+The test uses `?pay`, but the result contains only the two columns named
+in `:find`.
+
+**Does exactly $95,000 count?** Change the threshold to `95000`.
+Bob joins Maya. Now change `>=` to `>`. Bob disappears again.
+If you want to inspect their salaries, add `?pay` to the end of the
+`:find` line.
+
+## What if a cell needs two values?
+
+Bob lists two skills. Maya lists one. Nora hasn't filled in her profile.
+A single `Skill` column would need a list in Bob's cell and an empty
+cell in Nora's. In EAV we can simply add three facts.
+
+```edn
+[101 :skill :sql]
+[102 :skill :sql]
+[102 :skill :python]
+```
+
+Unlike `:salary`, which has one current value per employee, `:skill` is
+declared to allow many. There's no `:skill` fact for Nora. We don't
+know whether she knows SQL.
+
+**Three facts, how many different skills?** Predict what happens when
+you remove `?e` from the `:find` line only.
+
+<div class="df-lab" id="skills" data-extra="skills" data-label="List skills" data-try="Skills only" data-from="?e ?skill" data-to="?skill" markdown="1">
+
+```edn
+[:find ?e ?skill
+ :where [?e :skill ?skill]]
+```
+
 </div>
 
-<script defer src="assets/lesson.js"></script>
+With both columns, `[101 :sql]` and `[102 :sql]` are different rows.
+When you return just `?skill`, both give `[:sql]`. A set keeps that row
+once. The result is `#{[:sql] [:python]}`.
 
-The original answer is `#{[101 "Maya"]}`. Bob earns $95,000.
-Nora earns $105,000, but she works in Sales.
+## Who manages each employee?
 
-**Try it.** Predict each answer before you edit the query.
+A value can also be another entity's ID. The directory records two
+more facts, this time using a **reference** called `:manager`.
 
-1. Lower `100000` to `90000`. Who joins Maya?
-2. Add `?s` after `?name` on the `:find` line. Can you see why both qualify?
-3. Change `:engineering` to `:sales`. Which ID, name and salary do you get?
+```edn
+[102 :manager 101]    ; Bob reports to Maya
+[103 :manager 102]    ; Nora reports to Bob
+```
 
-## Run it in ClojureScript
+Follow the ID from the value of one fact to the entity of the next.
 
-In a [fresh REPL](start.md#start-a-clojurescript-repl), create the same
-three employees. The quote before the query vector tells ClojureScript
-to pass it to Dataflow as data.
+```text
+[102 :manager 101]
+              └──→ [101 :name "Maya"]
+```
+
+The query below returns `["Bob" 101]` and `["Nora" 102]`.
+**Replace the manager ID with the manager's name.** Add a pattern
+for the manager's name and change the second column of `:find` to
+return it. Keep the employee's name in the first column.
+
+<div class="df-lab" id="managers" data-extra="managers" data-label="Look up a manager" markdown="1">
+
+```edn
+[:find ?employee ?boss
+ :where
+ [?e :name ?employee]
+ [?e :manager ?boss]]
+```
+
+</div>
+
+<details markdown="1">
+<summary>A hint about the two IDs</summary>
+
+`?e` is the employee's ID. `?boss` is the manager's ID. Which one
+belongs in the first slot of `[___ :name ?manager]`? Keep both closing
+brackets at the end of the query.
+
+</details>
+
+<details markdown="1">
+<summary>Check your query and answer</summary>
+
+```edn
+[:find ?employee ?manager
+ :where
+ [?e :name ?employee]
+ [?e :manager ?boss]
+ [?boss :name ?manager]]
+```
+
+You should get `#{["Bob" "Maya"] ["Nora" "Bob"]}`. Using `?e` in the last
+pattern would give everyone their own name as manager. Maya has no
+recorded manager, so she doesn't appear in the first column.
+
+Now add `[?e :skill :sql]` to `:where`. Only `["Bob" "Maya"]` remains.
+Maya has a recorded SQL skill but no manager. Nora has a manager but no
+recorded SQL skill.
+
+</details>
+
+<details markdown="1">
+<summary>Run these examples in a ClojureScript REPL</summary>
+
+The browser editors accept a query vector. In ClojureScript, put a quote
+before the vector to pass the query as data to `d/q`. Run the blocks in
+order in a fresh REPL.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
 
 (def db
-  (-> (d/empty-db {:name   {:type :string}
-                   :dept   {:type :keyword}
-                   :salary {:type :int}})
+  (-> (d/empty-db {:name    {:type :string}
+                   :dept    {:type :keyword}
+                   :salary  {:type :int}
+                   :skill   {:type :keyword :many? true}
+                   :manager {:type :ref}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
                   {:db/id 103 :name "Nora" :dept :sales       :salary 105000}])))
 
-(def seniors
-  '[:find ?e ?name
-    :where
-    [?e :dept :engineering]
-    [?e :salary ?s]
-    [(>= ?s 100000)]
-    [?e :name ?name]])
-
 (d/q '[:find ?pay :where [102 :salary ?pay]] db) ;; => #{[95000]}
-(d/q '[:find ?e :where [?e :salary 95000]] db) ;; => #{[102]}
+(d/q '[:find ?pay :where [103 :salary ?pay]] db) ;; => #{[105000]}
 (d/q '[:find ?e :where [?e :dept :engineering]] db) ;; => #{[101] [102]}
 (d/q '[:find ?e ?name :where [?e :dept :engineering] [?e :name ?name]] db)
 ;; => #{[101 "Maya"] [102 "Bob"]}
-(d/q seniors db) ;; => #{[101 "Maya"]}
 ```
-
-Now keep the query fixed and give Bob a $10,000 raise.
 
 ```clojure
+(def engineers
+  '[:find ?e ?name
+    :where
+    [?e :dept :engineering]
+    [?e :salary ?pay]
+    [(>= ?pay 100000)]
+    [?e :name ?name]])
+
+(d/q engineers db) ;; => #{[101 "Maya"]}
 (def raised (d/db-with db [{:db/id 102 :salary 105000}]))
-(d/q seniors raised) ;; => #{[101 "Maya"] [102 "Bob"]}
-(d/q seniors db)     ;; => #{[101 "Maya"]}
+(d/q engineers raised) ;; => #{[101 "Maya"] [102 "Bob"]}
+(d/q engineers db)     ;; => #{[101 "Maya"]}
 ```
 
-The new snapshot includes the raise. You can still query the original
-snapshot to see who qualified before the change.
+Giving Bob a raise creates a new snapshot. The original snapshot
+still answers the query using Bob's old salary.
+
+```clojure
+(def directory
+  (d/db-with db [[:db/add 101 :skill :sql]
+                 [:db/add 102 :skill :sql]
+                 [:db/add 102 :skill :python]
+                 [:db/add 102 :manager 101]
+                 [:db/add 103 :manager 102]]))
+
+(d/q '[:find ?e ?skill :where [?e :skill ?skill]] directory)
+;; => #{[101 :sql] [102 :sql] [102 :python]}
+(d/q '[:find ?skill :where [?e :skill ?skill]] directory)
+;; => #{[:sql] [:python]}
+
+(d/q '[:find ?employee ?manager
+       :where
+       [?e :name ?employee]
+       [?e :manager ?boss]
+       [?boss :name ?manager]]
+     directory)
+;; => #{["Bob" "Maya"] ["Nora" "Bob"]}
+```
+
+</details>
+
+<script defer src="assets/lesson.js"></script>
