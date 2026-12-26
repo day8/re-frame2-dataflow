@@ -17,7 +17,7 @@ Datalog views. Use it on its own in the browser or with re-frame2.
 
 ## What's interesting?
 
-* **Fast, columnar EAV and Datalog.** A novel representation of EAV using
+* **Fast, columnar EAV and Datalog.** A [<s>novel</s>](novel.md) representation of EAV using
   paired vectors enables efficient, vectorised queries without maintaining
   multiple covering indexes. It exploits JavaScript typed arrays,
   compact encodings and optional WebAssembly SIMD.
