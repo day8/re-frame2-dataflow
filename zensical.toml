@@ -32,7 +32,6 @@ nav = [
     { "Reverse indexes" = "reverse-indexes.md" },
     { "Measurements and bundle size" = "measurements.md" },
   ] },
-  { "Development" = "checks.md" },
 ]
 
 [project.theme]
