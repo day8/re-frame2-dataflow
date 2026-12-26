@@ -256,8 +256,11 @@ values no longer need to be bound. A count may be answered directly from
 field-set populations, a single-valued column or an index. For a grouped
 count, matching positions within one block can feed the corresponding
 group counters. When subsequent clauses need the IDs, the evaluator
-intersects the ID vectors and passes surviving bindings onward. Other patterns use
-ordinary row matching. The differential path keeps support counts even for
+can intersect the ID vectors and pass surviving bindings onward. For
+single-valued fields of one entity, a [query returning names](storage.md#how-the-query-reads-the-columns)
+can instead read matching IDs from the first column, test remaining
+conditions by ID and fetch output fields only for matches. Other patterns
+use ordinary row matching. The differential path keeps support counts even for
 values hidden by projection.
 
 See [Differential Dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)

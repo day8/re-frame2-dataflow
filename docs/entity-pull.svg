@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 960 372" width="960" height="372" role="img" aria-labelledby="title description">
+  <title id="title">How a wildcard pull reconstructs Bob’s record</title>
+  <desc id="description">Pull employee 102. The entity directory maps IDs 101, 102 and 103 to a
+    shared set of attribute names. It contains no employee values. Each name selects an EV table
+    in the attribute dictionary. Look up 102 in each table to find Bob, engineering and 95000.
+    The returned map is {:db/id 102 :name "Bob" :dept :engineering :salary 95000}.</desc>
+  <style>
+    text { font: 18px Arial, Helvetica, sans-serif; fill: #152b40 }
+    .title { font-size: 23px; font-weight: 700; letter-spacing: -.45px }
+    .note { fill: #475d71 }
+    .code { font: 18px "SFMono-Regular", Consolas, "Liberation Mono", monospace }
+    .key { font-weight: 700; fill: #214ab8 }
+    .bob { font-weight: 700; fill: #005f48 }
+    .step { font-size: 17px; font-weight: 700; fill: white; text-anchor: middle }
+    .centre { text-anchor: middle }
+    .frame { stroke: #c7d3df; stroke-width: 1.2; fill: white }
+    .link { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+    .blue { stroke: #4165bd }
+    .green { stroke: #008060 }
+  </style>
+  <defs>
+    <!-- Only the matching E and V pair from each table is shown. -->
+    <g id="match">
+      <path class="link blue" d="M607 0H660M653 -7L660 0 653 7"/>
+      <circle cx="607" r="5" fill="#4165bd"/>
+      <rect x="672" y="-22" width="258" height="44" rx="9" fill="#d4f5e7" stroke="#a2d8c2"/>
+      <path d="M750 -22V22" stroke="#a2d8c2"/>
+      <text x="711" y="6" class="code centre bob">102</text>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="958" height="370" rx="20" fill="#f7f9fc" stroke="#d6dfe8"/>
+
+  <!-- The directory stores the field set. Only the highlighted ID is requested. -->
+  <circle cx="46" cy="41" r="16" fill="#193550"/>
+  <text x="46" y="47" class="step">1</text>
+  <text x="74" y="49" class="title">Entity directory</text>
+  <text x="30" y="83" class="note">These IDs share one set of attribute names.</text>
+  <rect x="30" y="109" width="63" height="44" rx="9" class="frame"/>
+  <rect x="30" y="165" width="63" height="44" rx="9" fill="#005f48"/>
+  <rect x="30" y="221" width="63" height="44" rx="9" class="frame"/>
+  <text x="62" y="137" class="code note centre">101</text>
+  <text x="62" y="193" class="code centre"><tspan fill="white" font-weight="bold">102</tspan></text>
+  <text x="62" y="249" class="code note centre">103</text>
+  <path d="M93 131H102C122 131 103 187 125 187C103 187 122 243 102 243H93" fill="none" stroke="#94a7ba" stroke-width="1.7"/>
+  <path class="link green" d="M93 187H132M125 180L132 187 125 194"/>
+  <rect x="143" y="157" width="270" height="60" rx="10" class="frame"/>
+  <text x="278" y="193" class="code centre">#{<tspan class="key">:name :dept :salary</tspan>}</text>
+
+  <!-- Each attribute name is a key. The entity ID stays the same for all three lookups. -->
+  <circle cx="488" cy="41" r="16" fill="#193550"/>
+  <text x="488" y="47" class="step">2</text>
+  <text x="516" y="49" class="title">Attribute dictionary</text>
+  <text x="930" y="47" text-anchor="end" class="note">Find <tspan class="code bob">102</tspan> in each table.</text>
+  <text x="472" y="83" class="note">Table key</text>
+  <text x="711" y="83" class="note centre">E · ID</text>
+  <text x="840" y="83" class="note centre">V · Value</text>
+  <g class="link blue">
+    <path d="M413 187H461M419 187C448 187 425 131 452 131H461M419 187C448 187 425 243 452 243H461"/>
+    <path d="M454 124L461 131 454 138M454 180L461 187 454 194M454 236L461 243 454 250"/>
+  </g>
+  <rect x="472" y="103" width="135" height="168" rx="12" fill="#e7eeff" stroke="#bacdf9"/>
+  <path d="M472 159H607M472 215H607" stroke="#bacdf9"/>
+  <g transform="translate(0 131)">
+    <text x="494" y="6" class="code key">:name</text>
+    <use xlink:href="#match"/>
+    <text x="769" y="6" class="code bob">"Bob"</text>
+  </g>
+  <g transform="translate(0 187)">
+    <text x="494" y="6" class="code key">:dept</text>
+    <use xlink:href="#match"/>
+    <text x="769" y="6" class="code bob">:engineering</text>
+  </g>
+  <g transform="translate(0 243)">
+    <text x="494" y="6" class="code key">:salary</text>
+    <use xlink:href="#match"/>
+    <text x="769" y="6" class="code bob">95000</text>
+  </g>
+
+  <!-- The result reunites keys and values, plus the requested ID. -->
+  <path stroke="#008060" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"
+        d="M930 131H936Q945 131 945 140V270Q945 279 936 279H851Q842 279 842 288V293M930 187H945M930 243H945M836 287L842 293 848 287"/>
+  <circle cx="46" cy="324" r="16" fill="#193550"/>
+  <text x="46" y="330" class="step">3</text>
+  <text x="74" y="332" class="title">Bob’s map</text>
+  <rect x="221" y="300" width="709" height="48" rx="10" class="frame"/>
+  <text x="575" y="330" class="code centre">{<tspan class="key">:db/id</tspan> <tspan class="bob">102</tspan> <tspan class="key">:name</tspan> <tspan class="bob">"Bob"</tspan> <tspan class="key">:dept</tspan> <tspan class="bob">:engineering</tspan> <tspan class="key">:salary</tspan> <tspan class="bob">95000</tspan>}</text>
+</svg>

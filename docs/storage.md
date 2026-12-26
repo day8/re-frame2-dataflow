@@ -64,18 +64,20 @@ would let it read them in sequence?
 (A) is implicit in the choice of table, so each entry needs only an
 entity ID (E) and a value (V). That's why we call it an **EV table**.
 
-![Three dictionary keys point to pairs of vectors. The :salary key selects IDs 101, 102 and 103 alongside salaries 120000, 95000 and 105000.](attribute-map.svg)
+![Three dictionary keys select three two-column tables. In the salary table, reading down E gives 101, 102, 103 and reading down V gives 120000, 95000, 105000.](attribute-map.svg)
 
-Read the same fact in reverse. The second value in the salary table is
-`95000`. The ID at the same position is `102`. The dictionary key gives
-us the missing attribute, so we can recover `[102 :salary 95000]`.
+Read across Bob's row in the salary table. The ID and value form
+the pair `[102 95000]`. Now read down each column. The ID column
+becomes one vector and the salaries become another. Pick position 1
+in both vectors to recover Bob's pair. The dictionary key supplies
+the attribute, giving us `[102 :salary 95000]`.
 
 This layout is a form of **vertical partitioning**. Abadi and colleagues
 describe the same idea for RDF triples in [section 3.1 of their 2007 paper](https://www.cs.umd.edu/~abadi/abadirdf.pdf#page=4).
 
 The database orders each table by entity ID and divides it into blocks.
-Each block represents two parallel vectors. A position in E identifies
-the entity that owns the value at the same position in V.
+Each block can encode E and V independently as long as the positions
+still line up.
 
 Here, each populated table fits in one block. The IDs `[101 102 103]`
 are consecutive, so the block records the first ID, `101`, and omits the
@@ -123,8 +125,27 @@ condition, then run the query.
 ;; => #{[101 "Maya"]}
 ```
 
+Follow this query one employee at a time. The first clause finds
+the engineers. For each matching ID, the next two clauses read and
+test the salary. Only employees who pass need a name lookup.
+
+| ID | Department | Salary read | Name read |
+| --- | --- | --- | --- |
+| 101 | Engineering | 120000 passes | Maya |
+| 102 | Engineering | 95000 fails | Skipped |
+| 103 | Sales | Skipped | Skipped |
+
+Nora earns enough, but the query can rule out Sales before it reads
+her salary. Bob's salary rules him out before it reads his name.
+Delaying the remaining reads until a row qualifies is called
+[late materialisation](https://www.cs.umd.edu/~abadi/papers/abadiicde2007.pdf#page=3).
+That's a decision about when to fetch fields within one query.
+A [materialised view](queries.md) answers a different question, how
+to keep a result up to date across edits.
+
 ### Vectorised processing
 
+Now ask for IDs alone. First consider the salary filter in isolation.
 Because the salaries form a vector, the database can apply one comparison
 across a whole block without reconstructing individual employee records.
 Follow the matching positions from V to E, counting from zero.
@@ -153,12 +174,55 @@ matches as a set of one-element tuples.
 ;; => #{[101] [103]}
 ```
 
-The department filter returns another sorted ID vector, `[101 102]`.
-Intersecting it with `[101 103]` leaves `[101]`. Only then does the query
-need to look up a name. The engine can use this route because the query
-discards the amount after testing it. Returning the actual pay as well
-requires keeping that value. A [materialised view](queries.md) maintains
-the result across edits.
+Put the department filter back. Keep only `?e` in the output and leave
+out the name clause.
+
+```clojure
+(d/q '[:find ?e
+       :where [?e :dept :engineering]
+              [?e :salary ?pay]
+              [(>= ?pay 100000)]]
+     staff)
+;; => #{[101]}
+```
+
+The department filter produces IDs `[101 102]`. The salary filter
+produces `[101 103]`. Both vectors are in ID order, so the engine can
+walk them together and keep only IDs present in both. That leaves
+`[101]`. This works even if the blocks cover different ranges of IDs.
+
+### What if we only need a count?
+
+Change just the `:find` expression to count qualifying engineers.
+
+```clojure
+(d/q '[:find (count ?e)
+       :where [?e :dept :engineering]
+              [?e :salary ?pay]
+              [(>= ?pay 100000)]]
+     staff)
+;; => #{[1]}
+```
+
+Here the department and salary blocks both cover consecutive IDs
+`101` through `103`. At each position we can test the department code
+and salary together. In this block, code `0` means Engineering.
+
+| Position | Department code | Salary | Add to count? |
+| ---: | ---: | ---: | --- |
+| 0 | 0 | 120000 | Yes |
+| 1 | 0 | 95000 | No, below the threshold |
+| 2 | 1 | 105000 | No, different department |
+
+The [paired count](../src/re_frame2/dataflow/storage.cljs) checks both
+conditions in one pass and increments a counter. It skips the name
+column and avoids writing two lists of matching IDs and reading them
+back to find their intersection. This is **operator fusion**.
+
+The shortcut depends on the alignment of the two blocks. If an employee
+has no salary, a position in one block may refer to a different employee
+in the other. In that case the query matches by ID. See [which comparisons
+can use SIMD](simd.md#which-work-runs-in-wasm).
 
 ## What if a value is missing or repeated?
 
@@ -233,10 +297,18 @@ within the database value and needs no separate file, connection or
 worker. [Saving a snapshot](values.md#save-and-restore) serialises the
 supplied facts and view definitions.
 
-If you know DataScript, think of selecting one attribute in an
-attribute-first index. This design gives that selection its own typed
-columns. The database value represents the version. The rows have no
-transaction-time field.
+### What does the T in EAVT mean?
+
+In [DataScript](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core#datoms),
+`T` identifies the transaction that asserted a fact. If Bob's name and
+salary arrived together, they share a transaction ID. A later raise
+gives his new salary a new transaction ID. His name keeps its original
+one. That lets you ask which current facts came from the same update.
+DataScript [doesn't retain a full history by default](https://github.com/tonsky/datascript#history).
+
+Dataflow stores the current facts in each database value. The EV tables
+carry no transaction IDs. To see what changed in an edit, inspect
+[`d/with`](values.md). For undo, keep the earlier database value.
 
 ## Layout
 
@@ -364,9 +436,14 @@ change when the block is rewritten.
 ## Reading
 
 A [covering index](https://www.sqlite.org/queryplanner.html#covering_indexes)
-contains all the data a particular query needs. In an index name, the
-letters describe the sort order. EAV starts with the entity. AEV and AVE
-start with the attribute, then sort by entity or value respectively.
+contains both the fields a query searches and the fields it returns.
+For example, an AVE entry for `:salary`, `95000` and `102` can answer
+the salary lookup with ID `102` directly. Asking for Bob's name too
+requires reading a separate fact.
+
+In an index name, the letters describe the sort order. EAV starts
+with the entity. AEV and AVE start with the attribute, then sort by
+entity or value respectively.
 [Bob's salary in three index orders](../README.md#why-keep-facts-in-several-orders)
 illustrates which questions each order helps answer.
 
@@ -383,8 +460,8 @@ complete copy of the facts in each order.
   Subtract the starting ID from `102` and read `95000` at position 1.
 * **Who earns at least $100,000?** Scan the same value vector and collect
   the IDs at matching positions. The salaries can stay in entity order.
-* **Which facts describe Bob?** The entity directory lists his attributes.
-  `d/pull` uses those keys to visit the relevant EV tables.
+* **Which facts describe Bob?** The [entity directory](#pulling-one-employee)
+  lists his attributes. `d/pull` uses those keys to visit the relevant EV tables.
 
 The trade-off is that finding an exact value can require scanning an
 entire column. For frequent equality lookups, you can index just that
@@ -400,11 +477,38 @@ matching run in the offset array. For `b` blocks, `n` rows in the selected
 block and `r` results, the cost is `O(log b + 1)` for consecutive IDs and
 `O(log b + log n + r)` for stored offsets, excluding result hashing.
 
+### Pulling one employee
+
+The attribute dictionary can find the salary table, but how do we know
+which attributes Bob has? The **entity directory** maps his ID to a set
+of field names. The values, such as `"Bob"` and `95000`, stay in the EV tables.
+
+![Employee 102 has three attributes. The directory supplies the keys and each EV table supplies one value for Bob's result map.](entity-pull.svg)
+
+Return to the original `staff` snapshot. Its schema allows five
+attributes. Bob has only three. Predict which fields each pull will
+return, including what happens when the ID is absent.
+
+```clojure
+(d/pull staff '[*] 102)
+;; => {:db/id 102 :name "Bob" :dept :engineering :salary 95000}
+
+(d/pull staff [:name :office] 102)
+;; => {:db/id 102 :name "Bob"}
+
+(d/pull staff [:name] 999)
+;; => nil
+```
+
+The wildcard asks the directory for all of Bob's keys. The second pull
+checks the requested keys against that same set. It reads Bob's name
+and skips the value lookup for `:office`, which he lacks in this snapshot.
+The third pull finds no entry for `999`.
+
 ### How the directory stores fields
 
-An entity's directory entry tells a wildcard pull which attributes to
-read. Equal sets of fields share one immutable set. For example, say
-five employees have a name and a team. Two of them also have a badge.
+Entities with the same attributes share one immutable set of field names.
+Suppose five employees have a name and a team. Two of them also have a badge.
 
 ```text
 Entity ID      1   2   3   4   5   6   …

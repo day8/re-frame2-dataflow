@@ -1,68 +1,100 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     viewBox="0 0 960 502" width="960" height="502" role="img" aria-labelledby="title description">
-  <title id="title">Nine facts grouped by attribute into three EV tables</title>
-  <desc id="description">The attribute dictionary has three keys. Each supplies A for an entire
-    table, leaving each pair with only an entity ID and a value. Reading the vectors in ID order,
-    101, 102 and 103, the name values are Maya, Bob and Nora. Their departments are engineering,
-    engineering and sales. Their salaries are 120000, 95000 and 105000. The middle pair of each
-    table highlights Bob’s facts, before any encoding.</desc>
+     viewBox="0 0 960 616" width="960" height="616" role="img" aria-labelledby="title description">
+  <title id="title">One EV table per attribute, then one vector per column</title>
+  <desc id="description">The name, department and salary keys in one dictionary point to three
+    two-column tables. Each table pairs employee IDs 101, 102 and 103 with their values.
+    Bob's pairs are highlighted. Reading down the salary table gives the vector of IDs
+    101, 102, 103 and the vector of salaries 120000, 95000, 105000. Position 1 in both
+    vectors recovers the same pair, ID 102 and salary 95000.</desc>
   <style>
     text { font: 18px Arial, Helvetica, sans-serif; fill: #152b40 }
     .title { font-size: 23px; font-weight: 700; letter-spacing: -.45px }
+    .step { font-size: 17px; font-weight: 700; fill: white; text-anchor: middle }
     .note { fill: #475d71 }
     .code { font: 19px "SFMono-Regular", Consolas, "Liberation Mono", monospace }
-    .key { font-size: 22px; font-weight: 700; fill: #214ab8 }
+    .key { font-weight: 700; fill: #214ab8 }
     .bob { font-weight: 700; fill: #005f48 }
     .label { font-weight: 700; fill: #42586d }
     .centre { text-anchor: middle }
     .frame { stroke: #c7d3df; stroke-width: 1.2; fill: white }
     .rule { stroke: #d6dfe8; fill: none }
-    .link { stroke: #4165bd; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round }
+    .link { stroke: #4165bd; stroke-width: 2.3; fill: none; stroke-linecap: round; stroke-linejoin: round }
   </style>
   <defs>
-    <!-- Each horizontal strip is one logical vector. Read vertically to recover a pair. -->
-    <g id="table">
-      <path class="link" d="M242 52H307M300 45L307 52 300 59"/>
-      <circle cx="242" cy="52" r="5" fill="#4165bd"/>
-      <rect x="318" width="612" height="104" rx="12" class="frame"/>
-      <path fill="#eef2f7" d="M330 1H384V103H330Q319 103 319 92V12Q319 1 330 1Z"/>
-      <rect x="566" y="1" width="182" height="102" fill="#d4f5e7"/>
-      <path class="rule" d="M318 52H930M384 0V104M566 0V104M748 0V104"/>
-      <path d="M566 2H748" stroke="#00785b" stroke-width="4"/>
-      <text x="351" y="32" class="code label centre">E</text>
-      <text x="351" y="84" class="code label centre">V</text>
-      <text y="32" class="code centre"><tspan x="475">101</tspan><tspan x="657" class="bob">102</tspan><tspan x="839">103</tspan></text>
+    <g id="pairs">
+      <circle cx="144" cy="-39" r="4.5" fill="#4165bd"/>
+      <path d="M144 -39V-9M137 -16L144 -9 151 -16" class="link"/>
+      <rect width="288" height="178" rx="12" class="frame"/>
+      <path d="M1 12Q1 1 12 1H276Q287 1 287 12V44H1Z" fill="#eef2f7"/>
+      <rect x="1" y="89" width="286" height="44" fill="#d4f5e7"/>
+      <path d="M0 44H288M84 0V178" class="rule"/>
+      <path d="M2 89V133" stroke="#00785b" stroke-width="4"/>
+      <text x="42" y="29" class="label centre">E</text>
+      <text x="106" y="29" class="label">V</text>
+      <g class="centre">
+        <text x="42" y="73" class="code">101</text>
+        <text x="42" y="117" class="code bob">102</text>
+        <text x="42" y="161" class="code">103</text>
+      </g>
     </g>
   </defs>
 
-  <rect x="1" y="1" width="958" height="500" rx="20" fill="#f7f9fc" stroke="#d6dfe8"/>
-  <text x="30" y="48" class="title">Attribute dictionary</text>
-  <text x="318" y="48" class="title">One EV table per key</text>
-  <text x="930" y="47" text-anchor="end" class="note"><tspan class="label">E</tspan> · Entity ID<tspan dx="29" class="label">V</tspan> · Value</text>
+  <rect x="1" y="1" width="958" height="614" rx="20" fill="#f7f9fc" stroke="#d6dfe8"/>
+  <circle cx="46" cy="41" r="16" fill="#193550"/>
+  <text x="46" y="47" class="step">1</text>
+  <text x="74" y="49" class="title">Attribute dictionary</text>
+  <text x="930" y="47" text-anchor="end" class="note">Each key supplies A for an entire table.</text>
 
-  <!-- The three keys are entries in one dictionary. Each names its entire table. -->
-  <rect x="30" y="74" width="212" height="352" rx="12" fill="#e7eeff" stroke="#bacdf9" stroke-width="1.2"/>
-  <path d="M30 188H242M30 312H242" stroke="#bacdf9"/>
-  <g transform="translate(0 74)">
-    <text x="58" y="59" class="code key">:name</text>
-    <use xlink:href="#table"/>
-    <text y="84" class="code centre"><tspan x="475">"Maya"</tspan><tspan x="657" class="bob">"Bob"</tspan><tspan x="839">"Nora"</tspan></text>
+  <rect x="30" y="72" width="900" height="48" rx="11" fill="#e7eeff" stroke="#bacdf9"/>
+  <path d="M327 72V120M633 72V120" stroke="#bacdf9"/>
+  <g class="centre">
+    <text x="174" y="102" class="code key">:name</text>
+    <text x="480" y="102" class="code key">:dept</text>
+    <text x="786" y="102" class="code key">:salary</text>
   </g>
-  <g transform="translate(0 198)">
-    <text x="58" y="59" class="code key">:dept</text>
-    <use xlink:href="#table"/>
-    <text y="84" class="code centre"><tspan x="475">:engineering</tspan><tspan x="657" class="bob">:engineering</tspan><tspan x="839">:sales</tspan></text>
+  <g transform="translate(30 159)">
+    <use xlink:href="#pairs"/>
+    <text x="106" y="73" class="code">"Maya"</text>
+    <text x="106" y="117" class="code bob">"Bob"</text>
+    <text x="106" y="161" class="code">"Nora"</text>
   </g>
-  <g transform="translate(0 322)">
-    <text x="58" y="59" class="code key">:salary</text>
-    <use xlink:href="#table"/>
-    <text y="84" class="code centre"><tspan x="475">120000</tspan><tspan x="657" class="bob">95000</tspan><tspan x="839">105000</tspan></text>
+  <g transform="translate(336 159)">
+    <use xlink:href="#pairs"/>
+    <text x="106" y="73" class="code">:engineering</text>
+    <text x="106" y="117" class="code bob">:engineering</text>
+    <text x="106" y="161" class="code">:sales</text>
+  </g>
+  <g transform="translate(642 159)">
+    <use xlink:href="#pairs"/>
+    <text x="106" y="73" class="code">120000</text>
+    <text x="106" y="117" class="code bob">95000</text>
+    <text x="106" y="161" class="code">105000</text>
   </g>
 
-  <!-- One attribute at the key, one employee at a highlighted position. -->
-  <path d="M136 426V448" stroke="#4165bd" stroke-width="1.7"/>
-  <circle cx="136" cy="426" r="3.5" fill="#4165bd"/>
-  <text x="30" y="475" class="note">The key supplies <tspan fill="#214ab8" font-weight="bold">A</tspan> for all three pairs.</text>
-  <path d="M566 433V436Q566 442 572 442H742Q748 442 748 436V433M657 442V451" fill="none" stroke="#008060" stroke-width="1.7"/>
-  <text x="657" y="475" class="note centre">Read down for Bob’s ID and salary.</text>
+  <!-- The two columns above become horizontal vectors below. -->
+  <path d="M30 365H608" class="rule"/>
+  <path d="M646 345V348Q646 355 653 355H919Q926 355 926 348V345M786 355V385M779 378L786 385 793 378" class="link"/>
+  <circle cx="46" cy="405" r="16" fill="#193550"/>
+  <text x="46" y="411" class="step">2</text>
+  <text x="74" y="413" class="title">Turn the salary table into two vectors</text>
+  <text x="30" y="462" class="note">Position</text>
+  <rect x="511" y="437" width="198" height="134" rx="10" fill="#e1f5ed"/>
+  <g class="centre">
+    <text x="400" y="462" class="code note">0</text>
+    <text x="610" y="462" class="code bob">1</text>
+    <text x="820" y="462" class="code note">2</text>
+  </g>
+  <text x="30" y="505" class="code key">E</text>
+  <text x="63" y="505" class="label">Entity IDs</text>
+  <text x="30" y="556" class="code key">V</text>
+  <text x="63" y="556" class="label">Salaries</text>
+  <rect x="295" y="477" width="630" height="43" rx="9" class="frame"/>
+  <rect x="295" y="528" width="630" height="43" rx="9" class="frame"/>
+  <path fill="#d4f5e7" d="M505 478H715V519H505ZM505 529H715V570H505Z"/>
+  <path d="M505 477V520M715 477V520M505 528V571M715 528V571" class="rule"/>
+  <g class="centre">
+    <text y="505" class="code"><tspan x="400">101</tspan><tspan x="610" class="bob">102</tspan><tspan x="820">103</tspan></text>
+    <text y="556" class="code"><tspan x="400">120000</tspan><tspan x="610" class="bob">95000</tspan><tspan x="820">105000</tspan></text>
+  </g>
+  <text x="610" y="599" class="note centre">Bob’s ID and salary still share position 1.</text>
 </svg>
