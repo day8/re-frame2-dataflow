@@ -7,22 +7,27 @@ in-memory entity–attribute–value (EAV) database with incrementally maintaine
 Datalog views. Use it on its own in the browser or with re-frame2.
 
 > [!WARNING]
-> This is just a prototype.
+> This is still just a prototype.
 
 ## What's interesting?
 
-* **Columnar EAV for fast Datalog queries.** [One pair of vectors per
-  attribute](https://day8.github.io/re-frame2-dataflow/tour/#one-ev-table-per-attribute) enables vectorised scans with
-  JavaScript typed arrays and optional [WebAssembly SIMD](https://day8.github.io/re-frame2-dataflow/simd/).
-* **Shared materialised views.** The library uses ideas from
-  [differential dataflow](https://day8.github.io/re-frame2-dataflow/views/#how-differential-dataflow-works) to update query
-  results incrementally. [re-frame2 subscriptions](https://day8.github.io/re-frame2-dataflow/re-frame2/#one-list-two-readers-in-re-frame2)
-  can share a view until the last reader leaves.
-* **Small codebase and bundle.** The [implementation](https://github.com/day8/re-frame2-dataflow/tree/main/src/re_frame2)
-  is about **3,000 lines**. In our [sample app](https://day8.github.io/re-frame2-dataflow/measurements/#browser-bundle-size),
-  the database and a one-off query add **22.5 KiB** of gzipped JavaScript.
+* **Fast, columnar EAV and [Datalog queries](https://day8.github.io/re-frame2-dataflow/eav/#filter-by-salary).** Dataflow's
+  novel approach to EAV gives each attribute [two parallel vectors](https://day8.github.io/re-frame2-dataflow/tour/#one-ev-table-per-attribute),
+  one for entity IDs and one for values. This layout enables vectorised queries
+  without maintaining multiple covering indexes over all the facts. Dataflow uses
+  JavaScript typed arrays, compact encodings and optional [WebAssembly SIMD](https://day8.github.io/re-frame2-dataflow/simd/)
+  for integer scans.
+* **Incrementally maintained Datalog queries.** Dataflow draws on ideas from
+  [differential dataflow](https://day8.github.io/re-frame2-dataflow/views/#how-differential-dataflow-works) to update
+  materialised views as the underlying facts change. Multiple
+  [re-frame2 subscriptions](https://day8.github.io/re-frame2-dataflow/re-frame2/#one-list-two-readers-in-re-frame2)
+  can share a view until the last subscriber leaves.
+* **Small implementation and bundle.** The [implementation](https://github.com/day8/re-frame2-dataflow/tree/main/src/re_frame2)
+  is about **3,000 lines** of ClojureScript. In our [sample application](https://day8.github.io/re-frame2-dataflow/measurements/#browser-bundle-size),
+  Dataflow adds **22.5 KiB** of gzipped JavaScript with a one-off query or
+  **24.4 KiB** with a live query.
 
-**[Documentation and tutorials](https://day8.github.io/re-frame2-dataflow/)** · [Try the playground](https://day8.github.io/re-frame2-dataflow/try/) · [Get started](https://day8.github.io/re-frame2-dataflow/start/) · [MIT licence](LICENSE)
+**[Documentation and tutorials](https://day8.github.io/re-frame2-dataflow/)** · [From rows to vectors](https://day8.github.io/re-frame2-dataflow/explainer/columnar-eav.html) · [How a view stays current](https://day8.github.io/re-frame2-dataflow/explainer/differential-dataflow.html)
 
 ## Checks
 
