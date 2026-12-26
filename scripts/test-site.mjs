@@ -97,6 +97,24 @@ async function checkLesson(page) {
   assert.equal(await result('managers'), '#{["Bob" "Maya"]}')
 }
 
+async function checkIndexOrders(page) {
+  const demo = page.locator('#index-orders')
+  for (const [order, keys] of [
+    ['eav', [['102'], ['102']]],
+    ['aev', [[':salary'], [':salary'], [':salary']]],
+    ['ave', [[':salary', '95000']]],
+  ]) {
+    await demo.locator('input[value="' + order + '"]').check()
+    const table = demo.getByRole('table')
+    assert.equal(await table.count(), 1)
+    const headings = await table.getByRole('columnheader').allTextContents()
+    assert.equal(headings.map(h => h[0]).join('').toLowerCase(), order)
+    const matches = await table.locator('tbody tr:has(strong)').evaluateAll(rows =>
+      rows.map(row => Array.from(row.querySelectorAll('strong'), cell => cell.textContent)))
+    assert.deepEqual(matches, keys)
+  }
+}
+
 // Visit every step and option of an animated explainer. A script error in
 // any of them is collected as a page error.
 async function checkExplainer(page, expected) {
@@ -152,12 +170,13 @@ try {
     const hrefs = await page.locator('a[href]').evaluateAll(els => els.map(e => e.href))
     for (const href of hrefs) if (href.startsWith(base.origin + '/')) links.push([name, new URL(href)])
     if (name === 'eav.md') await checkLesson(page)
+    if (name === 'about-indexes.md') await checkIndexOrders(page)
     if (name === 'views.md') assert.ok(await page.locator('details pre').count())
   }
   // The EV per A walkthrough used to have its own URL.
   for (const [oldPath, newPath] of [
     ['tour/', 'storage/'],
-    ['tour/#why-keep-facts-in-several-orders', 'storage/#why-keep-facts-in-several-orders'],
+    ['tour/#why-keep-facts-in-several-orders', 'about-indexes/#why-keep-facts-in-several-orders'],
     ['tour/#what-does-vectorisation-buy-us', 'simd/#what-does-vectorisation-buy-us'],
   ]) {
     const target = new URL(newPath, base)

@@ -2,10 +2,10 @@
 
 <span id="columnar-eav-one-ev-table-per-attribute"></span>
 
-How can one database hold text, keywords and numbers and still scan
-salaries as a contiguous array of integers? Follow Bob's salary through
-three representations of an employee directory. The application supplies
-the data once. The way we store it determines how much work a query does.
+**One EV table per attribute** is Dataflow's primary storage layout.
+How can it hold text, keywords and numbers and still scan salaries
+as a contiguous array of integers? Follow Bob's salary from a row
+to a fact to a position in a pair of vectors.
 
 ## 1. A row for each employee
 
@@ -57,45 +57,9 @@ three rows with three attributes each give us nine facts. A query can
 use the same variable in the E position of several clauses to ask about
 the same employee.
 
-### Why keep facts in several orders?
-
-Suppose we want to find Bob's salary fact. Which part of the triple
-do we already know? Choose an index that puts those fields first
-and the matching facts sit together. Read the **bold** fields as lookup keys.
-
-| Question | Order | Same fact, different keys |
-| --- | --- | --- |
-| What do we know about Bob? | EAV | **`102`** · `:salary` · `95000` |
-| What are everyone's salaries? | AEV | **`:salary`** · `102` · `95000` |
-| Which employee IDs match a salary of $95,000? | AVE | **`:salary` · `95000`** · `102` |
-
-A [covering index](https://www.sqlite.org/queryplanner.html#covering_indexes)
-contains everything a particular query needs. In the last row we can
-look up `:salary` and `95000` together and read Bob's ID straight from
-the entry. Asking for his name as well requires another fact.
-
-[DataScript](https://cljdoc.org/d/datascript/datascript/1.8.1/api/datascript.core#datoms)
-maintains EAVT and AEVT for all facts and AVET for selected attributes.
-Each extra index takes space and adds work when a fact changes.
-
-<details id="what-does-the-t-in-eavt-mean" markdown="1">
-<summary>What does the T in EAVT mean?</summary>
-
-`T` identifies the transaction that asserted a fact. If Bob's name and
-salary arrived together, they share a transaction ID. A later raise
-gives his new salary a new transaction ID. His name keeps its original
-one. That lets you ask which current facts came from the same update.
-DataScript [doesn't retain a full history by default](https://github.com/tonsky/datascript#history).
-
-Dataflow stores the current facts in each database value. The EV tables
-carry no transaction IDs. To see what changed in an edit, inspect
-`d/with`. For undo, keep the earlier database value.
-
-</details>
-
-Look at the V column in the triples above. It mixes strings, keywords
-and integers. A salary filter needs only the integers. How could we read
-them in sequence without keeping the facts in several orders?
+The logical V column mixes strings, keywords and integers. A salary
+filter needs only the integers. We can put them side by side by
+grouping the facts by attribute.
 
 <span id="one-ev-table-per-attribute"></span>
 
@@ -114,9 +78,18 @@ becomes one vector and the salaries become another. Pick position 1
 in both vectors to recover Bob's pair. The dictionary key supplies
 the attribute, giving us `[102 :salary 95000]`.
 
+<span id="why-keep-facts-in-several-orders"></span>
+<span id="what-does-the-t-in-eavt-mean"></span>
+
 Choosing the table by attribute and reading it in entity order gives
-us the access pattern of AEV. We can also read **just the V vector**.
-A salary scan can leave every name and department untouched.
+us the access pattern of AEV. An entity with multiple values can
+have several rows, and their order within that ID is unspecified.
+A salary scan can read **just the V vector**, leaving every name and
+department untouched.
+
+The `T` in [DataScript's index orders](about-indexes.md#what-does-the-t-in-eavt-mean)
+identifies a transaction. A Dataflow snapshot stores the current pairs
+without a transaction ID on each fact.
 
 This layout is a form of **vertical partitioning**. Abadi and colleagues
 describe the same idea for RDF triples in [section 3.1 of their 2007 paper](https://www.cs.umd.edu/~abadi/abadirdf.pdf#page=4).
@@ -397,8 +370,8 @@ supplied facts and view definitions.
 
 ## Reading
 
-Start with Bob's salary fact again. The part we know determines which
-structure the database reads.
+The salary table is ordered by employee ID. This makes the direction
+of the lookup important.
 
 ### Lookup by entity ID
 
@@ -431,18 +404,12 @@ attributes get this index automatically. A range test such as
 
 ### Pulling one employee
 
-Given just Bob's ID, a wildcard pull needs to find his attributes.
-The **entity directory** maps each ID to a set of field names. Values
-stay in the EV tables. A pull looks up each requested attribute Bob
-has and skips the other tables.
+<span id="how-the-directory-stores-fields"></span>
 
-All three employees in `staff` share one immutable set,
-`#{:name :dept :salary}`. Bob loses `:salary` and Maya gains `:mentors`
-in `revised`. Nora keeps the original set.
-
-Return to the original `staff` snapshot. Its schema allows five
-attributes. Bob has only three. Predict which fields each pull will
-return, including what happens when the ID is absent.
+The [EA directory](ea.md#how-the-directory-stores-fields) supplies
+the keys. Each relevant EV table supplies its value. In `staff`, Bob
+has three of the five declared attributes. Which tables will each
+pull read?
 
 ```clojure
 (d/pull staff '[*] 102)
@@ -455,49 +422,8 @@ return, including what happens when the ID is absent.
 ;; => nil
 ```
 
-The wildcard asks the directory for all of Bob's keys. The second pull
-checks the requested keys against that same set. It reads Bob's name
-and skips the value lookup for `:office`, which he lacks in this snapshot.
-The third pull finds no entry for `999`.
-
-<details id="how-the-directory-stores-fields" markdown="1">
-<summary>How the directory stores fields</summary>
-
-Entities with the same attributes share one immutable set of field names.
-Suppose five employees have a name and a team. Two of them also have a badge.
-
-```text
-Entity ID      1   2   3   4   5   6   …
-Field-set code 1   1   2   1   2   0   …
-
-0  absent
-1  #{:name :team}          3 employees
-2  #{:name :team :badge}   2 employees
-```
-
-The codes illustrate a slice of a packed page. Each page spans 512 IDs,
-regardless of where the EV columns split into blocks. Code numbers are
-local to a page. Up to 255 combinations fit in a byte per ID. A full page
-with a single field set omits the codes altogether. More diverse pages
-can hold direct references, and pages with fewer than 32 entities use
-small maps. The example above on its own would fit in a small map.
-
-The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs) uses pages for
-a bulk `db-with` into an empty database when the input is a
-sequence of additions and at least half the occupied
-pages have 32 or more entries. Sparse loads and databases started with
-individual transactions can keep the ordinary persistent map. Both forms
-provide the same lookups. The [memory measurements](measurements.md#directory-and-columns)
-include sparse data and retaining old versions.
-
-The database counts the entities using each set. Some existence queries
-can add those counts directly. A change of fields copies only affected
-pages, grouping edits across base attributes. Losing the last member
-of a field set drops it from that snapshot. Older snapshots keep their
-original entries. Changing a value without changing the fields leaves
-the directory alone.
-
-</details>
+The wildcard reads three tables. The second pull reads only `:name`
+because Bob has no `:office` in this snapshot. The third reads none.
 
 ## Layout
 

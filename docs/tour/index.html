@@ -5,7 +5,8 @@
   <title>EV per A</title>
   <link rel="canonical" href="../storage/">
   <script>
-    const target = location.hash === '#what-does-vectorisation-buy-us' ? '../simd/' : '../storage/'
+    const target = location.hash === '#what-does-vectorisation-buy-us' ? '../simd/'
+      : location.hash === '#why-keep-facts-in-several-orders' ? '../about-indexes/' : '../storage/'
     location.replace(target + location.search + location.hash)
   </script>
   <noscript><meta http-equiv="refresh" content="0; url=../storage/"></noscript>

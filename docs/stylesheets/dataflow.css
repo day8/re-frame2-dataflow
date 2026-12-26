@@ -62,9 +62,70 @@
 .md-typeset .df-home { max-width: 38rem; margin: 0 auto; }
 .md-typeset .df-home h1 { font-family: var(--md-text-font); font-weight: 700; letter-spacing: -.045em; }
 
+/* The same facts in three orders. Without :has() or in print, show all three. */
+#index-orders {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: .5rem;
+  margin-block: 1.1rem;
+  background: var(--md-code-bg-color);
+  overflow: hidden;
+}
+#index-orders fieldset { display: none; }
+@supports selector(:has(input:checked)) {
+  @media screen {
+    #index-orders fieldset {
+      display: flex;
+      gap: .35rem;
+      flex-wrap: wrap;
+      border: 0;
+      margin: .8rem .8rem 0;
+      padding: 0;
+      min-width: 0;
+    }
+    #index-orders legend { font-weight: 600; padding: 0 0 .4rem; }
+    #index-orders label {
+      display: flex;
+      align-items: center;
+      gap: .35rem;
+      padding: .34rem .55rem;
+      background: var(--md-default-bg-color);
+      border: 1px solid var(--md-default-fg-color--lightest);
+      border-radius: .35rem;
+      font-size: .73rem;
+      cursor: pointer;
+    }
+    #index-orders label:has(:checked) { background: var(--df-active); }
+    #index-orders label:has(:checked), #index-orders label:hover {
+      color: var(--md-accent-fg-color);
+      border-color: currentColor;
+    }
+    #index-orders input { margin: 0; accent-color: var(--md-accent-fg-color); }
+    #index-orders label:has(:focus-visible) { outline: 2px solid var(--md-accent-fg-color); }
+    #index-orders:has([value=eav]:checked) > :is(.df-aev, .df-ave),
+    #index-orders:has([value=aev]:checked) > :is(.df-eav, .df-ave),
+    #index-orders:has([value=ave]:checked) > :is(.df-eav, .df-aev) { display: none; }
+  }
+}
+#index-orders p { margin: .65rem .8rem; font-size: .77rem; }
+#index-orders .md-typeset__scrollwrap { margin: 0; }
+#index-orders .md-typeset__table { display: block; margin: 0; padding: 0; }
+#index-orders table {
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  font-size: .72rem;
+}
+#index-orders :is(th, td) { min-width: 0; padding: .4rem clamp(.38rem, 2.5vw, .8rem); }
+#index-orders td { font-family: var(--md-code-font); }
+#index-orders tr:has(strong) { background: var(--df-active); }
+#index-orders td strong { color: var(--md-accent-fg-color); }
+#index-orders tr:has(strong) td:first-child { box-shadow: inset 3px 0 var(--md-accent-fg-color); }
+
 /* The EAV lesson starts as a readable table and ordinary fenced examples. */
 @media (min-width: 48rem) {
-  .md-content article:has(#staff) { max-width: 38rem; margin-inline: auto; padding-inline: .65rem; }
+  .md-content article:has(#staff, #index-orders) { max-width: 38rem; margin-inline: auto; padding-inline: .65rem; }
 }
 #staff, .df-lab:has(textarea) {
   margin-block: 1.1rem;

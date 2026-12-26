@@ -1,8 +1,11 @@
 # Reverse indexes
 
-The EA directory tells us that Bob has a department. To find
-the value we can look up Bob's ID in the department table. What if we
-want to go the other way and find everyone in Engineering?
+The department table can tell us where Bob works. What if we know
+the department and want to find everyone who works there?
+
+A **reverse index** maps each distinct value of one attribute to the
+set of entity IDs that have that value. The query stays the same
+whether you add the index or leave Dataflow to scan the column.
 
 | Starting point | Question in Datalog | Answer |
 | --- | --- | --- |
@@ -16,8 +19,8 @@ employee IDs in order. Dataflow can locate `102` and read the department
 beside it. To find everyone in Engineering, it can scan the department
 values and collect the corresponding IDs.
 
-A **reverse index** gives Dataflow another way to find engineers.
-It groups the IDs by value. Read each column below from top to bottom.
+Read each column below from top to bottom. The reverse index groups
+the same three facts by department.
 
 | EV table for `:dept` | Additional reverse index for `:dept` |
 | --- | --- |
@@ -63,8 +66,24 @@ departments change. Dataflow handles that as part of the transaction.
 (d/q engineers indexed) ;; => #{[101] [102]}
 ```
 
-The query is unchanged. The previous snapshot still answers it using
-the earlier index.
+Only the two department sets touched by Bob's move need updating.
+The previous snapshot still answers the query using its earlier index.
+
+## What does the index cover?
+
+If you only need a headcount, the set already knows its size. If you
+want names, the index gives you IDs and Dataflow still has to read
+the name table.
+
+```clojure
+(def headcount '[:find (count ?e) :where [?e :dept :engineering]])
+(d/q headcount indexed) ;; => #{[2]}
+(d/q headcount moved)   ;; => #{[1]}
+```
+
+As in an AVE lookup, you start with an attribute and an exact value.
+A reverse index is a map, so it has no value order to exploit for
+a range query.
 
 ## When should you add one?
 

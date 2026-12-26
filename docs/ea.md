@@ -1,8 +1,12 @@
 # EA and pulls
 
-A Datalog query finds the IDs of employees in Engineering. Now you want
-to open Bob's profile. His facts live in separate EV tables.
-Given just his ID, how do you know which tables to read?
+A Datalog query gives you two employee IDs. You click one to open
+Bob's profile. Given only his ID, how does Dataflow know which
+attribute tables to read?
+
+A **pull** assembles a record for a known ID. You can call it directly
+or use it after a query. If the query already returns everything the
+screen needs, you're done.
 
 ## What the directory knows
 
@@ -10,9 +14,9 @@ Dataflow keeps an entity directory.
 Each entity ID (E) points to the set of attributes (A) present on that
 entity. That's the **EA** in the title. For Bob, the entry is `102 → #{:name :dept :salary}`.
 
-The directory contains no name, department or salary *values*. A **pull**
-uses the directory to find the keys and reads the values from the EV
-tables. It assembles a ClojureScript map for the caller.
+The directory contains no name, department or salary *values*. A pull uses
+these keys to read the values from the EV tables and assemble a
+ClojureScript map.
 
 ![Bob's ID 102 leads to a set of three attribute names. The name, department and salary tables each supply a value for his profile.](entity-pull.svg)
 
@@ -41,9 +45,9 @@ In this example Nora's salary hasn't been recorded.
 engineers ;; => #{[101] [102]}
 ```
 
-The query knows which attribute it needs. It can go straight to
-`:dept`, using the column or its reverse index. It never
-has to ask which attributes each person has.
+The pattern `[?e :dept :engineering]` already names the attribute.
+The query goes straight to the department column or its reverse index.
+No pull takes place.
 
 Now pull one complete profile, then just the names of the engineers.
 The query returns a set, so we sort the IDs to choose a display order.
@@ -84,3 +88,42 @@ Only the first field set contains both attributes. Its count gives the
 answer without inspecting individual directory entries or reading any
 salaries. Asking who earns **at least $100,000** would require values.
 The field sets alone can't tell us that.
+
+<details id="how-the-directory-stores-fields" markdown="1">
+<summary>How the directory stores fields</summary>
+
+Entities with the same attributes share one immutable set of field names.
+Suppose five employees have a name and a team. Two also have a badge.
+
+```text
+Entity ID      1   2   3   4   5   6   …
+Field-set code 1   1   2   1   2   0   …
+
+0  absent
+1  #{:name :team}          3 employees
+2  #{:name :team :badge}   2 employees
+```
+
+The codes illustrate a slice of a packed page. Each page spans 512 IDs,
+regardless of where the EV columns split into blocks. Code numbers are
+local to a page. Up to 255 combinations fit in a byte per ID. A full page
+with a single field set omits the codes altogether. More diverse pages
+can hold direct references, and pages with fewer than 32 entities use
+small maps. The example above on its own would fit in a small map.
+
+The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs) uses pages for
+a bulk `db-with` into an empty database when the input is a
+sequence of additions and at least half the occupied
+pages have 32 or more entries. Sparse loads and databases started with
+individual transactions can keep the ordinary persistent map. Both forms
+provide the same lookups. The [memory measurements](measurements.md#directory-and-columns)
+include sparse data and retaining old versions.
+
+The database counts the entities using each set. Some existence queries
+can add those counts directly. A change of fields copies only affected
+pages, grouping edits across base attributes. Losing the last member
+of a field set drops it from that snapshot. Older snapshots keep their
+original entries. Changing a value without changing the fields leaves
+the directory alone.
+
+</details>
