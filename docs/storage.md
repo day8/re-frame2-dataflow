@@ -5,7 +5,7 @@ salaries as a contiguous array of integers? Follow employee 102 through
 three views of the [directory](../README.md#how-it-works). They describe
 the same data. An application supplies the facts once.
 
-![Three employee rows, nine logical triples and three pairs of columns. Bob's three facts share ID 102. His stored values are the string Bob, department code zero and salary 95000.](columnar-eav.svg)
+![Bob's row describes three facts. Employee 102 appears once in each of the name, department and salary tables, beside the corresponding value.](row-to-columns.svg)
 
 ## 1. A row for each employee
 
@@ -16,8 +16,8 @@ the other three fields describe.
 
 You can submit these rows as maps. To follow along, open a
 [fresh ClojureScript REPL](README.md#start-a-clojurescript-repl) and run the examples
-in order. The schema also declares an optional `:mentors` attribute that
-we'll use later. It has no facts yet.
+in order. The schema also declares `:mentors` and `:office` for later
+examples. Neither has any facts yet.
 
 ```clojure
 (require '[re-frame2.dataflow :as d])
@@ -26,6 +26,7 @@ we'll use later. It has no facts yet.
   (-> (d/empty-db {:name    {:type :string}
                    :dept    {:type :keyword}
                    :salary  {:type :int}
+                   :office  {:type :string}
                    :mentors {:type :ref :many? true}})
       (d/db-with [{:db/id 101 :name "Maya" :dept :engineering :salary 120000}
                   {:db/id 102 :name "Bob"  :dept :engineering :salary 95000}
@@ -37,7 +38,7 @@ we'll use later. It has no facts yet.
 
 ## 2. A triple for each fact
 
-Read down the middle table in the diagram. Each triple answers three
+Look at the triples in the diagram. Each triple answers three
 questions. **E** identifies the entity. **A** names the attribute.
 **V** gives its value. Here are all three facts about Bob.
 
@@ -67,8 +68,7 @@ This layout is a form of **vertical partitioning**. Abadi and colleagues
 describe the same idea for RDF triples in [section 3.1 of their 2007 paper](https://www.cs.umd.edu/~abadi/abadirdf.pdf#page=4).
 
 The database orders each table by entity ID and divides it into blocks.
-Each block represents two parallel vectors. Each horizontal strip at
-the bottom of the diagram shows one vector. A position in E identifies
+Each block represents two parallel vectors. A position in E identifies
 the entity that owns the value at the same position in V.
 
 Here, each populated table fits in one block. The IDs `[101 102 103]`
@@ -290,6 +290,32 @@ distinct arrays, including direct string arrays. The same string may occupy
 several slots. The JavaScript engine controls how much memory the text uses.
 
 ## Two kinds of string column
+
+The names in `staff` are all different. What changes when two employees
+share a string? Give Maya and Bob the same office and inspect the
+block containing Bob's ID.
+
+![A consecutive block starts at ID 101. The office dictionary maps code 0 to Sydney and 1 to Perth. The vector of codes is 0, 0, 1, so employees 101 and 102 share Sydney.](inside-a-block.svg)
+
+```clojure
+(def with-offices
+  (d/db-with staff [{:db/id 101 :office "Sydney"}
+                    {:db/id 102 :office "Sydney"}
+                    {:db/id 103 :office "Perth"}]))
+
+(d/string-block with-offices :office 102)
+;; => {:entities [101 102 103] :strings ["Sydney" "Perth"] :codes [0 0 1]}
+
+(d/q '[:find ?e :where [?e :office "Sydney"]] with-offices)
+;; => #{[101] [102]}
+```
+
+`d/string-block` returns a diagnostic copy. It reconstructs the IDs so
+you can read them alongside the codes. The stored block needs only the
+first ID here. Code `0` means Sydney within this block. A different block
+can assign that code to a different string.
+
+### Searching by prefix
 
 Consider a search for names starting with `"Mc"`. A block of five labels
 could have only three different spellings.

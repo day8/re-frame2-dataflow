@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 644" width="960" height="644"
+     role="img" aria-labelledby="title description">
+  <title id="title">Finding a salary by ID and finding IDs by office</title>
+  <desc id="description">The salary and name blocks each start at ID 101. The IDs are consecutive,
+    so subtracting 101 from Bob’s ID, 102, gives position 1. His salary is the second integer, 95000.
+    The three different names are stored directly. A separate office example shows Sydney, Sydney
+    and Perth stored as the byte codes 0, 0 and 1. Looking up Sydney gives slot 0. The two matching
+    codes give IDs 101 and 102.</desc>
+  <style>
+    text { font: 18px Arial, Helvetica, sans-serif; fill: #152b40 }
+    .title { font-size: 23px; font-weight: 700; letter-spacing: -.45px }
+    .note { fill: #475d71 }
+    .caption { font-size: 16px; font-weight: 600; fill: #42586d }
+    .code { font: 19px "SFMono-Regular", Consolas, "Liberation Mono", monospace }
+    .key { font-weight: 700; fill: #214ab8 }
+    .hit { font-weight: 700; fill: #005f48 }
+    .centre { text-anchor: middle }
+    .step { font-size: 17px; font-weight: 700; fill: white; text-anchor: middle }
+    .row { stroke: #c7d3df; stroke-width: 1.2; fill: white }
+    .rule { stroke: #d6dfe8; fill: none }
+    .trace { stroke: #008060; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round }
+  </style>
+  <rect x="1" y="1" width="958" height="642" rx="20" fill="#f7f9fc" stroke="#d6dfe8"/>
+
+  <!-- The two columns share a position within a block. The dashed row is computed. -->
+  <circle cx="46" cy="41" r="16" fill="#193550"/>
+  <text x="46" y="47" class="step">1</text>
+  <text x="74" y="49" class="title">What does Bob earn?</text>
+  <text x="930" y="47" text-anchor="end" class="note">Both blocks have consecutive IDs starting at 101.</text>
+
+  <rect x="337" y="76" width="148" height="225" rx="10" fill="#e1f5ed"/>
+  <text x="30" y="102" class="caption">Position</text>
+  <text y="103" class="code centre"><tspan x="263">0</tspan><tspan x="411" class="hit">1</tspan><tspan x="559">2</tspan></text>
+  <path d="M650 96H640Q634 96 634 90V76Q634 70 628 70H417Q411 70 411 76V81" fill="none" stroke="#008060" stroke-width="1.6"/>
+  <circle cx="411" cy="81" r="3" fill="#008060"/>
+  <text x="663" y="102" class="code hit">102 − 101 = 1</text>
+
+  <text x="30" y="151" class="code">E</text>
+  <text x="65" y="151" class="note">ID</text>
+  <rect x="189" y="121" width="444" height="48" rx="9" stroke-dasharray="5 4" fill="none" stroke="#7790a9"/>
+  <text y="152" class="code centre"><tspan x="263">101</tspan><tspan x="411" class="hit">102</tspan><tspan x="559">103</tspan></text>
+  <text x="663" y="140" class="note">First ID + position.</text>
+  <text x="663" y="162" class="note">No ID array needed.</text>
+
+  <text x="30" y="211" class="code">V</text>
+  <text x="65" y="211" class="code key">:salary</text>
+  <rect x="189" y="181" width="444" height="48" rx="9" class="row"/>
+  <rect x="337" y="181" width="148" height="48" fill="#005f48" rx="7"/>
+  <text y="212" class="code centre"><tspan x="263">120000</tspan><tspan x="411" fill="white" font-weight="bold">95000</tspan><tspan x="559">105000</tspan></text>
+  <text x="663" y="201" class="note">Four bytes per salary</text>
+  <text x="663" y="223" class="note">in an <tspan class="code">Int32Array</tspan>.</text>
+
+  <text x="30" y="271" class="code">V</text>
+  <text x="65" y="271" class="code key">:name</text>
+  <rect x="189" y="241" width="444" height="48" rx="9" class="row"/>
+  <rect x="337" y="242" width="148" height="46" fill="#d4f5e7"/>
+  <path class="rule" d="M337 241V289M485 241V289"/>
+  <text y="272" class="code centre"><tspan x="263">"Maya"</tspan><tspan x="411" class="hit">"Bob"</tspan><tspan x="559">"Nora"</tspan></text>
+  <text x="663" y="261" class="note">All three names differ.</text>
+  <text x="663" y="283" class="note">No code array needed.</text>
+
+  <!-- Read the string dictionary once, then trace matching byte codes to IDs. -->
+  <path d="M30 325H930" class="rule"/>
+  <circle cx="46" cy="364" r="16" fill="#193550"/>
+  <text x="46" y="370" class="step">2</text>
+  <text x="74" y="372" class="title">Who works in Sydney?</text>
+  <text x="930" y="370" text-anchor="end" class="note">Now add a string attribute, <tspan class="code key">:office</tspan>, for the same people.</text>
+
+  <text x="30" y="422" class="caption">Dictionary · two strings</text>
+  <text x="440" y="422" class="caption centre">V · one-byte codes</text>
+  <text x="673" y="422" class="caption centre">E · computed IDs</text>
+  <text x="809" y="422" class="caption">Position</text>
+  <rect x="30" y="458" width="246" height="52" rx="10" fill="#d4f5e7" stroke="#56ac94"/>
+  <path d="M101 458V510" stroke="#56ac94"/>
+  <text x="65" y="491" class="code centre hit">0</text>
+  <text x="124" y="491" class="code hit">"Sydney"</text>
+  <rect x="30" y="535" width="246" height="52" rx="10" class="row"/>
+  <path d="M101 535V587" class="rule"/>
+  <text x="65" y="568" class="code centre">1</text>
+  <text x="124" y="568" class="code">"Perth"</text>
+
+  <g class="trace">
+    <path d="M276 484H292C315 484 310 459 332 459H364M292 484C315 484 310 510 332 510H364"/>
+    <path d="M358 453L364 459 358 465M358 504L364 510 358 516"/>
+    <path d="M505 459H597M591 453L597 459 591 465M505 510H597M591 504L597 510 591 516"/>
+  </g>
+  <path d="M276 561H364M358 555L364 561 358 567" fill="none" stroke="#8fa2b3" stroke-width="1.7"/>
+  <g class="centre">
+    <rect x="375" y="434" width="130" height="153" rx="9" class="row"/>
+    <path d="M376 444Q376 435 385 435H495Q504 435 504 444V536H376Z" fill="#d4f5e7"/>
+    <path d="M375 485H505M375 536H505" class="rule"/>
+    <text x="440" y="466" class="code hit">0</text>
+    <text x="440" y="517" class="code hit">0</text>
+    <text x="440" y="568" class="code">1</text>
+    <rect x="608" y="434" width="130" height="153" rx="9" fill="none" stroke="#7790a9" stroke-dasharray="5 4"/>
+    <text x="673" y="466" class="code hit">101</text>
+    <text x="673" y="517" class="code hit">102</text>
+    <text x="673" y="568" class="code note">103</text>
+    <text x="842" y="466" class="code note">0</text>
+    <text x="842" y="517" class="code note">1</text>
+    <text x="842" y="568" class="code note">2</text>
+  </g>
+  <text x="30" y="622" class="note">Find <tspan class="code">"Sydney"</tspan> once.</text>
+  <text x="440" y="622" class="note centre">Scan for code <tspan class="code hit">0</tspan>.</text>
+  <text x="608" y="622" class="note">Return <tspan class="code hit">101</tspan> and <tspan class="code hit">102</tspan>.</text>
+</svg>
