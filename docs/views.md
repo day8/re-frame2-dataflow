@@ -1,13 +1,17 @@
-# Datalog and materialised views
+# Differential dataflow
 
 Who should appear in a directory of engineers earning at least $100,000?
-A **Datalog query** describes which facts must match and what to return.
+A [Datalog query](eav.md) describes which facts must match and what to return.
 A **materialised view** keeps the answer ready to read as the facts change.
 
-We'll use the same query both ways. Then we'll follow one edit through
-the calculation to see how the database knows when it can stop. You can
-[try the edits in your browser](playground.md) or run the code in a
-[fresh ClojureScript REPL](start.md#start-a-clojurescript-repl).
+Think about updating a list by hand. When Bob gets a raise, you could
+check Bob's membership and leave everyone else's name alone. Now imagine
+each step of a query could do the same thing, telling the next step
+exactly which rows to add or remove. That's the idea behind this example.
+
+We'll build a view, follow two edits through it, check its answer against
+a fresh query and release it. You can [try the edits in your browser](playground.md)
+or run the code in a [fresh ClojureScript REPL](start.md#start-a-clojurescript-repl).
 You don't need re-frame2 for either exercise.
 
 ## Give Bob two raises
@@ -174,48 +178,28 @@ an input update from a new iteration of a loop. This library uses
 within one synchronous transaction at a time. It implements those ideas in
 ClojureScript. It doesn't require a separate dataflow runtime.
 
-## One list, two readers in re-frame2
+## Release the view
 
-A named view is useful when [other queries depend on it](queries.md#compose-views).
-It stays in subsequent snapshots until you [drop it](queries.md#remove-a-view).
-What if only the directory screen needs it?
+A named view stays in subsequent snapshots. When you're finished with it,
+drop any [dependent views](queries.md#remove-a-view) first. Our directory
+has just one view, so we can drop it directly.
 
-Imagine a list of names and a badge showing how many people are on that
-list. In re-frame2, **the subscription can own the view**. Both components
-share the work and the last reader to leave releases it. You can use the
-same Datalog query without calling `d/materialise`.
-
-Store `db` from step 1 at `:directory` in re-frame2's application state,
-`app-db`. A pay event replaces the snapshot there with the result of
-`d/db-with`. The event handler needs to know only about salaries.
-
-In your re-frame2 app, use `re-frame.core` as `rf` and
-`re-frame2.dataflow.live` as `live`. At startup, wrap your usual
-adapter with `live/adapter`. Register the query from step 2 as a subscription.
-
-```cljs
-(rf/init! (live/adapter adapter))
-
-(rf/reg-sub ::seniors
-  (live/query [:directory] seniors))
+```clojure
+(def db3 (d/drop-view db2 :seniors))
+(:definitions (d/snapshot db3)) ;; => []
+(d/q seniors db3)              ;; => #{[101 "Maya"] [102 "Bob"]}
+(d/view db2 :seniors)          ;; => #{[101 "Maya"] [102 "Bob"]}
 ```
 
-`[:directory]` locates the database in `app-db`. The list displays the
-result of `[::seniors]` and the badge counts its rows.
+The facts are still there. A fresh query on `db3` returns the same answer,
+and the earlier snapshot `db2` still has its view. Future edits to `db3`
+no longer maintain that view.
 
-| What happens on screen | What the readers share |
-| --- | --- |
-| Both subscribe in the same frame. | The first read builds one shared result. The list shows Maya and the badge reads 1. |
-| Bob gets his first raise. | The list gains Bob. The badge counts two rows. |
-| Bob gets his second raise. | The readers get the same result object. The list and count stay the same. |
-| The list unsubscribes. | The badge still uses the query. |
-| The badge unsubscribes too. | re-frame2 releases the plan. A later subscriber starts from the current facts. |
+<span id="one-list-two-readers-in-re-frame2"></span>
 
-With the plain-atom adapter, a watch on the subscription receives **one
-notification for two raises**. Subscribing and unsubscribing leave the
-database and undo history untouched. [Follow two readers in a running
-re-frame2 example](re-frame2.md) or see how [different queries can
-share an index](re-frame2.md#different-parameters-can-still-share-an-index).
+If only an open screen needs the result, [a re-frame2 subscription can own
+the view](re-frame2.md#one-list-two-readers-in-re-frame2) and release it
+automatically when its last reader leaves.
 
 ## Run the playground
 

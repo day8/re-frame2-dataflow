@@ -5,14 +5,14 @@ unchanged column blocks with its parent and updates the joins and
 aggregates that depend on the edited facts. A numeric scan reads a
 contiguous typed array in each block.
 
-The [columnar EAV walkthrough](storage.md) follows three employee rows
+The [columnar EAV walkthrough](docs/storage.md) follows three employee rows
 through nine logical triples to three EV tables linked by entity ID.
 
 ## Follow one edit
 
 An employee directory lists engineers earning at least $100,000. Bob,
 an engineer with ID 102, already qualifies at $105,000. Follow
-[his next raise](views.md#give-bob-two-raises) to $115,000. Where
+[his next raise](docs/views.md#give-bob-two-raises) to $115,000. Where
 does the work stop when the list stays the same?
 
 1. In [`dataflow.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow.cljs), `db-with`
@@ -41,7 +41,7 @@ tests, tools and sample apps. The core requires only ClojureScript.
 
 ### From attribute edits to one directory update
 
-On a first load, `db-with` can [pack a whole batch of additions](values.md#load-an-initial-batch)
+On a first load, `db-with` can [pack a whole batch of additions](docs/values.md#load-an-initial-batch)
 by column. Each pair can also supply a change of +1 for active readers.
 The same view maintenance and subscription handoff run after the columns
 are ready. `restore` loads the base tables before registering any views.
@@ -53,7 +53,7 @@ one directory entry. A change of value in an existing field can reuse the
 directory unchanged. Derived attributes publish in dependency order.
 
 [`directory.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/directory.cljs) groups those
-edits by ID range. A [packed page](storage.md#how-the-directory-stores-fields)
+edits by ID range. A [packed page](docs/storage.md#how-the-directory-stores-fields)
 can share its field-set dictionary when every code remains in use. Page
 boundaries depend on entity IDs. EV block boundaries depend on row counts,
 so matching two attributes by position requires an independent alignment check.
@@ -140,7 +140,7 @@ also exercise reversals of this distinction through `:with`.
 
 ### Counting a selection by department
 
-To [count high earners in each department](datascript-benchmarks.md#why-a-filter-changes-the-result),
+To [count high earners in each department](docs/datascript-benchmarks.md#why-a-filter-changes-the-result),
 a fresh query needs each qualifying employee's ID and department code.
 It can discard the salary as soon as the comparison succeeds.
 
@@ -161,22 +161,22 @@ the incremental evaluator for its initial build and subsequent edits.
 ### Browser trade-offs
 
 * **Layout.** Small blocks bound copying on an edit. Large blocks make a
-  scan cross fewer boundaries. [Inspect the actual retained buffers](storage.md#layout)
+  scan cross fewer boundaries. [Inspect the actual retained buffers](docs/storage.md#layout)
   when deciding how much history to keep.
 * **String representation.** JavaScript strings retain their UTF-16
   semantics. Native exact search and local integer codes avoid converting
   every label to a byte buffer. A prefix over unique paths still examines
   every path.
-* **Vectorisation.** The optional [WebAssembly selector](simd.md) has a
+* **Vectorisation.** The optional [WebAssembly selector](docs/simd.md) has a
   copy cost. Measure end-to-end query latency including result construction.
   It stays off until the application explicitly enables it.
 * **Scheduling.** A snapshot belongs to a single JavaScript realm.
-  Moving it to a worker requires [exporting and restoring](values.md#save-and-restore)
+  Moving it to a worker requires [exporting and restoring](docs/values.md#save-and-restore)
   its plain data. Serialising it on every keystroke loses the benefit of
   sharing. For an application with a dedicated worker, keep the database
   there and pass edits and small results across the boundary.
 
-The [Chromium measurements](measurements.md#memory-for-undo) show how
+The [Chromium measurements](docs/measurements.md#memory-for-undo) show how
 many buffers and dictionary entries a history of 128 edits retains.
 
 ## Ownership of live work
@@ -184,7 +184,7 @@ many buffers and dictionary entries a history of 128 edits retains.
 Take two live queries looking up different teams by the same attribute.
 The argument, left-side bindings, support counts and result belong to
 each query. A right-side lookup from team to employees depends only on
-the source relation and the key positions. [That lookup can be shared](re-frame2.md#different-parameters-can-still-share-an-index).
+the source relation and the key positions. [That lookup can be shared](docs/re-frame2.md#different-parameters-can-still-share-an-index).
 
 1. Prefer the database's existing access path. A declared reverse index
    or an arrangement maintained by a named view needs no extra live copy.
@@ -211,7 +211,7 @@ gets just the last batch. A branch from A can never use B's changes.
 Handoffs are keyed by exact snapshot identity. They hold the changed rows,
 with no chain of parent snapshots. A direct transition can be large. The
 extra history for skipped reads is bounded per path, and speculative
-branches have weak keys. The [limits and fallback](re-frame2.md#what-happens-if-the-screen-misses-edits)
+branches have weak keys. The [limits and fallback](docs/re-frame2.md#what-happens-if-the-screen-misses-edits)
 make the trade-off explicit. A query answers for the snapshot it reads.
 Applications needing every intermediate event must consume transaction
 reports at write time.
@@ -224,5 +224,5 @@ event log and has no protocol for coordinating distributed updates.
 
 The design draws on [DataScript](https://github.com/tonsky/datascript) for
 database values and [differential dataflow](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
-for signed changes. The [DataScript guide](datascript.md) describes the
+for signed changes. The [DataScript guide](docs/datascript.md) describes the
 query subset and the differences in transaction and pull semantics.

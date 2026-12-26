@@ -1,5 +1,8 @@
-// Publish the same standalone files that the browser tests exercise.
-import { copyFile, mkdir } from 'node:fs/promises'
+// Embed the site's tab icon so each standalone page still works offline.
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+
+const svg = await readFile(new URL('../docs/assets/flow.svg', import.meta.url), 'base64')
+const icon = `<link rel="icon" href="data:image/svg+xml;base64,${svg}">`
 
 for (const [path, source] of [
   ['try', 'out/re-frame2-dataflow.html'],
@@ -7,5 +10,6 @@ for (const [path, source] of [
 ]) {
   const dir = new URL('../out/site/' + path + '/', import.meta.url)
   await mkdir(dir, {recursive: true})
-  await copyFile(new URL('../' + source, import.meta.url), new URL('index.html', dir))
+  const html = await readFile(new URL('../' + source, import.meta.url), 'utf8')
+  await writeFile(new URL('index.html', dir), html.replace('</head>', icon + '</head>'))
 }

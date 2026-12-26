@@ -1,20 +1,63 @@
 :root {
-  --md-text-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --md-text-font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --md-code-font: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 [data-md-color-scheme="default"] {
-  --md-primary-fg-color: #184ad0;
-  --md-accent-fg-color: #065c49;
-  --md-typeset-a-color: #184ad0;
-  --md-default-fg-color: #152b40;
-  --md-default-fg-color--light: #384e63;
+  --md-default-fg-color: #1f3349;
+  --md-default-fg-color--light: #455c71;
+  --md-typeset-a-color: #194fc2;
+  --md-accent-fg-color: #006954;
+  --md-code-bg-color: #f3f6fa;
+  --df-ink: #10263c;
+  --df-active: #e4f6f1;
 }
-[data-md-color-scheme="slate"] {
-  --md-typeset-a-color: #96b9ff;
-  --md-accent-fg-color: #85e4c4;
+[data-md-color-scheme="slate"][data-md-color-primary] {
+  --md-default-fg-color: #d4e0eb;
+  --md-default-fg-color--light: #afc1d6;
+  --md-typeset-a-color: #a2c3ff;
+  --md-accent-fg-color: #6ce8c2;
+  --df-ink: #f2f6ff;
+  --df-active: #123d3a;
 }
-.md-typeset h1, .md-typeset h2 { color: var(--md-default-fg-color); font-weight: 700; letter-spacing: -.035em; }
-.md-typeset :is(h3,h4) { letter-spacing: -.02em; }
+
+/* Keep the short masthead dark in both reading modes. */
+.md-header { background: #10253e; color: #f7faff; }
+.md-header .md-logo img { width: 1.6rem; height: 1.6rem; color-scheme: dark; }
+.md-header__title { letter-spacing: -.035em; }
+.md-header .md-search__button { background: #243c55; color: #fff; }
+.md-header .md-search__button::before { background: #fff; }
+.md-header .md-search__button::after { background: #122a44; color: #e6f1ff; }
+.md-header .md-source, .md-header__button { color: #f7faff; }
+.md-nav--primary .md-nav__link.md-nav__link--active {
+  background-color: var(--df-active);
+  color: var(--md-accent-fg-color);
+  font-weight: 600;
+}
+.md-nav--secondary .md-nav__title { font-size: .61rem; letter-spacing: .1em; text-transform: uppercase; }
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary .md-nav__list { row-gap: 0; }
+  .md-nav--primary .md-nav__link { padding-block: .15rem; }
+  .md-nav--primary .md-nav__item--section { margin-top: .2rem; }
+}
+
+/* Use local fonts throughout, including in the code examples. */
+.md-content .md-typeset { font-size: .82rem; line-height: 1.68; }
+.md-typeset :is(h1, h2, h3, h4) { color: var(--df-ink); line-height: 1.2; text-wrap: balance; }
+.md-typeset h1, .md-typeset h2 {
+  font-family: ui-serif, Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  letter-spacing: -.035em;
+}
+.md-typeset h1 { font-size: clamp(1.6rem, 3.1vw, 2rem); margin-bottom: .7em; }
+.md-typeset h2 { font-size: 1.48rem; margin-top: 1.6em; }
+.md-typeset :is(h3, h4) { letter-spacing: -.02em; }
+.md-content .md-typeset a {
+  color: var(--md-typeset-a-color);
+  text-underline-offset: .18em;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.md-content .md-typeset a:hover { color: var(--md-accent-fg-color); text-decoration-color: currentColor; }
 .md-typeset img[src$=".svg"] { display: block; margin: 1.4em auto; height: auto; }
 .md-typeset p, .md-typeset li { text-wrap: pretty; }
-.md-typeset .df-home { max-width: 39rem; margin: 0 auto; }
+.md-typeset .df-home { max-width: 38rem; margin: 0 auto; }
+.md-typeset .df-home h1 { font-family: var(--md-text-font); font-weight: 700; letter-spacing: -.045em; }

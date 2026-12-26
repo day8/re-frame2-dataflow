@@ -96,7 +96,7 @@ must produce exactly the same set of tuples.
 
 Dataflow can check the two independent filters before reading surnames
 and ages because each person has at most one of each. A person may have
-multiple aliases, so that query takes a [different path](design.md#returning-several-fields).
+multiple aliases, so that query takes a [different path](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#returning-several-fields).
 The two alias cases differ only in the name supplied. Testing a name that
 exists matters because a miss can avoid constructing the result entirely.
 
@@ -231,7 +231,7 @@ least $100,000? Both queries return two numbers.
 
 Dataflow can read the first answer from the sizes of two sets in the
 department index. That index says nothing about salary. The filtered query
-has to test salaries and [count the matching department codes](design.md#counting-a-selection-by-department).
+has to test salaries and [count the matching department codes](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#counting-a-selection-by-department).
 The last two rows use separate databases of the same size with one team
 attribute per employee. Every team has the same number of members.
 They show how the number of groups affects the work of building a result.

@@ -5,7 +5,7 @@ With one million employees, **counting one team's members** took 5.3 ms
 without an index and 0.069 ms with one. **Returning the same 62,500 IDs**
 took 43.6 ms without the index and 56.2 ms with it.
 
-A [reverse index](storage.md#lookup-by-value) maps each value to a set
+A [reverse index](indexes.md) maps each value to a set
 of entity IDs. Add `:index? true` to the attribute's schema to maintain it.
 Every database still has an entity directory and stores the attribute's
 values in entity order. References and unique attributes always get a
@@ -61,7 +61,7 @@ of each of the 16 teams.
 
 An indexed count can read the size of an existing set. Getting all
 16 counts needs 16 sizes. Without the index the engine can [count codes
-inside each block](design.md#an-example-with-two-different-counts).
+inside each block](https://github.com/day8/re-frame2-dataflow/blob/main/DESIGN.md#an-example-with-two-different-counts).
 
 The ID query has to build a set of one-element tuples either way.
 In each of the three runs at one million employees, returning IDs from

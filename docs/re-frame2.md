@@ -1,6 +1,9 @@
-# A live query for the lifetime of a subscription
+# Using Dataflow with re-frame2
 
-Suppose a list and a badge both depend on who's earning over a threshold.
+**re-frame2 is optional.** You can [query a database and maintain views](views.md)
+in plain ClojureScript. With re-frame2, you can give a view the same
+lifetime as the components that need it.
+
 In re-frame2, a **subscription** gives a component a value derived from
 application state. A component can stop following it when it leaves the
 screen. Here the derived value is the result of a Datalog query.
@@ -11,17 +14,56 @@ when an employee's salary changes. Your event handler just stores the new
 database value. The subscription owns the work needed to maintain the list.
 Neither component needs to calculate which rows to add or remove.
 
-We'll subscribe twice in the same frame, change a salary and release both
-readers. The query should stay active until the last reader leaves. You
-can also use the database on its own.
-
 | Need | Use | Lifetime |
 | --- | --- | --- |
 | One answer | `(d/q query db)` | This call |
 | A query for an open screen | `live/query` in `rf/reg-sub` | The shared reaction |
 | A result that belongs in snapshots or feeds another query | `d/materialise` and `d/view` | Until `d/drop-view` in that branch |
 
+## One list, two readers in re-frame2
+
+The [directory query](views.md#2-ask-once-with-datalog) lists engineers
+earning at least $100,000. A badge beside the list counts the names.
+Maya already qualifies. Bob earns $95,000 and gets two $10,000 raises.
+
+Both components can share the query without calling `d/materialise`.
+Store the [initial database](views.md#1-store-the-three-employees) at
+`:directory` in re-frame2's application state, `app-db`. A pay event
+replaces the snapshot there with the result of `d/db-with`.
+
+In your re-frame2 app, use `re-frame.core` as `rf` and
+`re-frame2.dataflow.live` as `live`. At startup, wrap your usual
+adapter with `live/adapter`. Register the `seniors` query as a subscription.
+
+```cljs
+(rf/init! (live/adapter adapter))
+
+(rf/reg-sub ::seniors
+  (live/query [:directory] seniors))
+```
+
+`[:directory]` locates the database in `app-db`. The list displays the
+result of `[::seniors]` and the badge counts its rows.
+
+| What happens on screen | What the readers share |
+| --- | --- |
+| Both subscribe in the same frame. | The first read builds one shared result. The list shows Maya and the badge reads 1. |
+| Bob gets his first raise. | The list gains Bob. The badge counts two rows. |
+| Bob gets his second raise. | The readers get the same result object. The list and count stay the same. |
+| The list unsubscribes. | The badge still uses the query. |
+| The badge unsubscribes too. | re-frame2 releases the plan. A later subscriber starts from the current facts. |
+
+With the plain-atom adapter, a watch on the subscription receives **one
+notification for two raises**. Subscribing and unsubscribing leave the
+database and undo history untouched. [Follow two readers in a running
+re-frame2 example](#try-it) or see how [different queries can
+share an index](#different-parameters-can-still-share-an-index).
+
 ## Try it
+
+The integration example uses a separate two-person database. We'll
+subscribe twice in the same frame, change a salary and release both
+readers. The query should stay active until the last reader leaves.
 
 Use Node 24 and JDK 21. If you already have a sibling `re-frame2` checkout,
 run these commands from the dataflow repository root. The test reads

@@ -2,7 +2,7 @@
 
 How can one database hold text, keywords and numbers and still scan
 salaries as a contiguous array of integers? Follow employee 102 through
-three views of the [directory](tour.md). They describe
+three views of the [directory](eav.md). They describe
 the same data. An application supplies the facts once.
 
 ## 1. A row for each employee
@@ -460,7 +460,7 @@ complete copy of the facts in each order.
   Subtract the starting ID from `102` and read `95000` at position 1.
 * **Who earns at least $100,000?** Scan the same value vector and collect
   the IDs at matching positions. The salaries can stay in entity order.
-* **Which facts describe Bob?** The [entity directory](#pulling-one-employee)
+* **Which facts describe Bob?** The [entity directory](ea.md)
   lists his attributes. `d/pull` uses those keys to visit the relevant EV tables.
 
 The trade-off is that finding an exact value can require scanning an
