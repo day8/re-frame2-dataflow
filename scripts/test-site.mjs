@@ -8,35 +8,93 @@ const root = new URL('../out/site/', import.meta.url)
 const base = new URL('https://day8.github.io/re-frame2-dataflow/')
 const docs = await readdir(new URL('../docs/', import.meta.url))
 
-async function checkQuery(page) {
-  const editor = page.getByLabel('Live Datalog query')
-  const result = page.locator('#query-controls samp')
-  const initial = await editor.inputValue()
-  assert.equal(await result.innerText(), '#{[101 "Maya"]}')
-  const lower = initial.replace('100000', '90000')
-  await editor.fill(lower)
-  assert.match(await result.innerText(), /\[101 "Maya"\]/)
-  assert.match(await result.innerText(), /\[102 "Bob"\]/)
-  const salaries = lower.replace(':find ?e ?name', ':find ?e ?name ?s')
-  await editor.fill(salaries)
-  assert.match(await result.innerText(), /\[102 "Bob" 95000\]/)
-  await editor.fill(salaries.replace(':engineering', ':sales'))
-  assert.equal(await result.innerText(), '#{[103 "Nora" 105000]}')
-  await editor.fill('[:find ?pay :where [102 :salary ?pay]]')
-  assert.equal(await result.innerText(), '#{[95000]}')
-  await editor.fill(initial.replace('100000', '125000'))
-  assert.equal(await result.innerText(), '#{}')
+async function checkLesson(page) {
+  const facts = page.locator('#staff .df-fact code')
+  assert.deepEqual(await facts.allTextContents(), ['102', ':salary', '95000'])
+  await page.getByRole('button', {name: 'Department for employee 103, Sales'}).click()
+  assert.deepEqual(await facts.allTextContents(), ['103', ':dept', ':sales'])
+  await page.getByRole('button', {name: 'Name for employee 101, Maya'}).press('Enter')
+  assert.deepEqual(await facts.allTextContents(), ['101', ':name', '"Maya"'])
+  assert.equal(await page.locator('#staff [aria-pressed=true]').count(), 1)
+
+  const lab = id => page.locator('#' + id)
+  const result = id => lab(id).locator('samp').innerText()
+  const reset = id => lab(id).getByRole('button', {name: 'Reset'}).click()
+  const values = id => lab(id).locator('tbody').evaluateAll(bodies =>
+    bodies.map(body => Array.from(body.rows, row => Array.from(row.cells, td => td.textContent))))
+
+  assert.equal(await result('pay'), '#{[95000]}')
+  await page.getByRole('button', {name: 'Try 103'}).click()
+  assert.equal(await result('pay'), '#{[105000]}')
+
+  assert.equal(await lab('engineers').locator('strong').innerText(), '2 rows')
+  await page.getByRole('button', {name: 'Try :sales'}).click()
+  assert.equal(await result('engineers'), '#{[103]}')
+
+  await lab('names').locator('summary').click()
+  await lab('names').locator('tbody').first().waitFor()
+  assert.deepEqual(await values('names'), [
+    [['101'], ['102']], [['101', '"Maya"'], ['102', '"Bob"']],
+  ])
+  await page.getByRole('button', {name: 'Try ?other'}).click()
+  assert.match(await result('names'), /\[102 "Nora"\]/)
+  const pairs = (await values('names'))[1]
+  assert.equal(pairs.length, 6)
+  assert.deepEqual(pairs[5], ['102', '103', '"Nora"'])
+  await reset('names')
+  assert.equal((await values('names'))[1].length, 2)
+  assert.equal(await result('pay'), '#{[105000]}')
+
+  const editor = page.getByLabel('Find qualifying engineers')
+  const original = await editor.inputValue()
+  const counts = async () => (await values('live-query')).map(rows => rows.length)
+  await lab('live-query').locator('summary').click()
+  await lab('live-query').locator('tbody').first().waitFor()
+  assert.deepEqual(await counts(), [2, 2, 1, 1])
+  assert.equal(await result('live-query'), '#{[101 "Maya"]}')
+  await page.getByRole('button', {name: 'Try 95000'}).click()
+  assert.deepEqual(await counts(), [2, 2, 2, 2])
+  const lower = await editor.inputValue()
+  await editor.fill(lower.replace('?e ?name', '?e ?name ?pay'))
+  assert.match(await result('live-query'), /\[102 "Bob" 95000\]/)
+  await editor.fill(lower.replace('>=', '>'))
+  assert.equal(await result('live-query'), '#{[101 "Maya"]}')
+  await editor.fill(original.replace(':engineering', ':sales'))
+  assert.equal(await result('live-query'), '#{[103 "Nora"]}')
+  await editor.fill(original.replace('100000', '125000'))
+  assert.equal(await result('live-query'), '#{}')
   const tooMany = '[:find ?e :where ' + '[?e :name ?name] '.repeat(7) + ']'
-  for (const bad of [initial.slice(0, -1), initial + ' []', initial.replace(':dept', ':unknown'), tooMany]) {
+  for (const bad of [original.slice(0, -1), original + ' []', original.replace(':dept', ':unknown'),
+                     original.replace('?e ?name', '?e ?oops'), tooMany]) {
     await editor.fill(bad)
     assert.equal(await editor.getAttribute('aria-invalid'), 'true')
-    assert.ok((await result.innerText()).length > 0)
-    assert.doesNotMatch(await result.innerText(), /^#\{/)
+    assert.ok((await result('live-query')).length > 0)
+    assert.doesNotMatch(await result('live-query'), /^#\{/)
+    assert.equal(await lab('live-query').locator('details').isVisible(), false)
   }
-  await page.locator('#query-controls button').click()
-  assert.equal(await editor.inputValue(), initial)
+  await reset('live-query')
+  assert.equal(await editor.inputValue(), original)
   assert.equal(await editor.getAttribute('aria-invalid'), null)
-  assert.equal(await result.innerText(), '#{[101 "Maya"]}')
+  assert.deepEqual(await counts(), [2, 2, 1, 1])
+
+  assert.equal(await lab('skills').locator('strong').innerText(), '3 rows')
+  await page.getByRole('button', {name: 'Skills only'}).click()
+  assert.equal(await lab('skills').locator('strong').innerText(), '2 rows')
+  assert.match(await result('skills'), /\[:sql\]/)
+  assert.match(await result('skills'), /\[:python\]/)
+
+  const manager = page.getByLabel('Look up a manager')
+  const solution = '[:find ?employee ?manager :where [?e :name ?employee] ' +
+                   '[?e :manager ?boss] [?boss :name ?manager]]'
+  await manager.fill(solution.replace('?boss :name', '?e :name'))
+  assert.match(await lab('managers').locator('.df-answer').innerText(), /own name/)
+  await manager.fill(solution.replace('?employee ?manager', '?manager ?employee'))
+  assert.match(await lab('managers').locator('.df-answer').innerText(), /Swap/)
+  await manager.fill(solution)
+  assert.match(await result('managers'), /\["Bob" "Maya"\]/)
+  assert.match(await result('managers'), /\["Nora" "Bob"\]/)
+  await manager.fill(solution.replace(':where', ':where [?e :skill :sql]'))
+  assert.equal(await result('managers'), '#{["Bob" "Maya"]}')
 }
 
 // Visit every step and option of an animated explainer. A script error in
@@ -93,7 +151,7 @@ try {
     ids.set(url.pathname, new Set(await page.locator('[id]').evaluateAll(els => els.map(e => e.id))))
     const hrefs = await page.locator('a[href]').evaluateAll(els => els.map(e => e.href))
     for (const href of hrefs) if (href.startsWith(base.origin + '/')) links.push([name, new URL(href)])
-    if (name === 'eav.md') await checkQuery(page)
+    if (name === 'eav.md') await checkLesson(page)
     if (name === 'views.md') assert.ok(await page.locator('details pre').count())
   }
   for (const [path, selector, expected] of [

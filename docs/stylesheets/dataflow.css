@@ -62,60 +62,142 @@
 .md-typeset .df-home { max-width: 38rem; margin: 0 auto; }
 .md-typeset .df-home h1 { font-family: var(--md-text-font); font-weight: 700; letter-spacing: -.045em; }
 
-/* The lesson remains a normal code example until the editor is ready. */
-#query-controls {
-  margin: 1.2em 0;
+/* The EAV lesson starts as a readable table and ordinary fenced examples. */
+@media (min-width: 48rem) {
+  .md-content article:has(#staff) { max-width: 38rem; margin-inline: auto; padding-inline: .65rem; }
+}
+#staff, .df-lab:has(textarea) {
+  margin-block: 1.1rem;
   border: 1px solid var(--md-default-fg-color--lightest);
   border-radius: .5rem;
-  background: var(--md-code-bg-color);
   overflow: hidden;
+  background: var(--md-code-bg-color);
 }
+#staff .md-typeset__table { display: block; padding: 0; margin: 0; }
+#staff .md-typeset__scrollwrap { margin: 0; }
+#staff table {
+  display: table;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-spacing: 0;
+  font-size: .75rem;
+}
+#staff :is(td, th) { min-width: 0; padding: .52rem .65rem; vertical-align: middle; }
+#staff td:has(button) { padding: 0; }
+#staff td:first-child { font: .72rem var(--md-code-font); }
+#staff button {
+  width: 100%;
+  padding: .52rem .65rem;
+  min-height: 2.2rem;
+  cursor: pointer;
+  font: inherit;
+  text-align: inherit;
+  font-variant-numeric: tabular-nums;
+}
+#staff button:hover { background: var(--md-code-bg-color); }
+#staff tr:has([aria-pressed="true"]) td:first-child,
+#staff:has(td:nth-child(2) [aria-pressed="true"]) th:nth-child(2),
+#staff:has(td:nth-child(3) [aria-pressed="true"]) th:nth-child(3),
+#staff:has(td:nth-child(4) [aria-pressed="true"]) th:nth-child(4) {
+  color: var(--md-accent-fg-color);
+  background: var(--df-active);
+  font-weight: bold;
+}
+#staff [aria-pressed="true"] {
+  color: var(--md-default-bg-color);
+  background: var(--md-accent-fg-color);
+  font-weight: bold;
+}
+.df-fact {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr 1.5fr;
+  padding: .65rem;
+  text-align: center;
+  align-items: baseline;
+}
+.df-fact div + div { border-inline-start: 1px solid var(--md-default-fg-color--lightest); }
+.df-fact span { display: block; color: var(--md-default-fg-color--light); font-size: .66rem; }
+.df-fact code { font-size: .8rem; font-weight: 600; }
 .df-query-bar, .df-answer {
   display: flex;
   align-items: baseline;
-  gap: .55rem;
-  padding: .5rem .8rem;
-  font-size: .72rem;
+  flex-wrap: wrap;
+  gap: .4rem;
+  padding: .5rem .75rem;
+  font-size: .73rem;
 }
-.df-query-bar {
-  justify-content: space-between;
-  align-items: center;
-  font-weight: 600;
-  color: var(--df-ink);
-}
+.df-query-bar { justify-content: space-between; align-items: center; font-weight: 600; color: var(--df-ink); }
+.df-query-bar div { display: flex; gap: .25rem; }
 .df-query-bar button {
-  border: 1px solid currentColor;
-  border-radius: .3rem;
+  font: inherit;
+  font-size: .67rem;
   color: var(--md-accent-fg-color);
-  padding: .15rem .55rem;
+  background: var(--df-active);
+  padding: .26rem .5rem;
+  border-radius: .28rem;
   cursor: pointer;
 }
-.df-query-bar button:hover { background: var(--df-active); }
-#query-text {
+.df-query-bar button:last-child { background: transparent; color: var(--md-default-fg-color--light); }
+.df-query-bar button:hover { text-decoration: underline; }
+.df-lab textarea {
   display: block;
   width: 100%;
-  min-height: 7rem;
-  padding: .55rem .8rem;
+  field-sizing: content;
+  min-height: 3.8rem;
+  max-height: 18rem;
+  padding: .6rem .75rem;
   border: 0;
   background: var(--md-default-bg-color);
   color: var(--df-ink);
   font: .75rem/1.55 var(--md-code-font);
   resize: vertical;
 }
-#query-text:focus { outline: 2px solid var(--md-accent-fg-color); outline-offset: -2px; }
-.df-answer {
-  flex-wrap: wrap;
-  color: var(--md-accent-fg-color);
-  background: var(--df-active);
+.df-lab textarea:focus, #staff button:focus-visible, .df-query-bar button:focus-visible {
+  outline: 2px solid var(--md-typeset-a-color);
+  outline-offset: -2px;
 }
+.df-answer { color: var(--md-accent-fg-color); background: var(--df-active); }
 .df-answer samp { font-family: var(--md-code-font); color: var(--df-ink); overflow-wrap: anywhere; }
-#query-text[aria-invalid] + .df-answer {
-  color: var(--df-ink);
-  background: var(--md-default-bg-color);
+.df-lab textarea[aria-invalid] + .df-answer { color: var(--df-ink); background: var(--md-default-bg-color); }
+.md-typeset .df-lab details {
+  margin: 0;
+  padding: 0 .75rem;
+  border: 0;
+  border-radius: 0;
+  font-size: .7rem;
+  box-shadow: none;
+  background: var(--md-code-bg-color);
 }
-#query-help {
-  display: block;
-  padding: .5rem .8rem;
-  color: var(--md-default-fg-color);
-  font-size: .68rem;
+.md-typeset .df-lab details[hidden] { display: none; }
+.md-typeset .df-lab summary {
+  background: var(--md-code-bg-color);
+  color: var(--df-ink);
+  padding-left: .75rem;
+  margin: 0 -.75rem;
+}
+.md-typeset .df-lab summary::before { display: none; }
+.df-lab ol { margin-block: .65rem; }
+.df-lab li > div { overflow-x: auto; }
+.md-typeset .df-lab table {
+  display: table;
+  width: 100%;
+  margin: .25rem 0;
+  font: .67rem/1.6 var(--md-code-font);
+  border-radius: .2rem;
+}
+.md-typeset .df-lab table:not([class]) :is(th, td) { padding: .18rem .45rem; min-width: 0; text-align: left; }
+.df-lab small { display: block; }
+.df-answer span { width: 100%; color: var(--df-ink); }
+.df-answer span:empty { display: none; }
+@media (max-width: 30rem) {
+  #staff :is(button, td, th) { padding-inline: .28rem; font-size: .65rem; }
+  #staff td:first-child, .df-fact span { font-size: .62rem; }
+  .df-fact { padding-inline: .2rem; }
+  .df-fact code { font-size: .67rem; }
+  .df-query-bar, .df-answer { padding-inline: .5rem; }
+  .df-lab textarea { padding-inline: .5rem; font-size: .71rem; }
+  .df-query-bar button { min-height: 2rem; }
+  .df-lab ol { margin-left: 0; }
+  .md-typeset .df-lab table:not([class]) :is(th, td) { padding-inline: .2rem; }
 }
