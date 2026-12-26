@@ -42,8 +42,8 @@ nav = [
 [project.theme]
 variant = "modern"
 language = "en"
-logo = "assets/flow.svg"
-favicon = "assets/flow.svg"
+logo = "assets/ev.svg"
+favicon = "assets/ev.svg"
 font = false
 features = [
   "content.code.copy", "navigation.footer", "navigation.path",

@@ -1,7 +1,7 @@
 // Embed the site's tab icon so each standalone page still works offline.
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
-const svg = await readFile(new URL('../docs/assets/flow.svg', import.meta.url), 'base64')
+const svg = await readFile(new URL('../docs/assets/ev.svg', import.meta.url), 'base64')
 const icon = `<link rel="icon" href="data:image/svg+xml;base64,${svg}">`
 
 for (const [path, source] of [
