@@ -1,15 +1,19 @@
 # Datalog and materialised views
 
-In the [employee directory](tour.md), we worked out who qualifies by hand. A **Datalog query** describes
-which facts must match and what to return. You can ask it once, or keep
-the answer as a **materialised view**. Dataflow updates that view as
-facts change, so you can read it without running the whole query again.
+Who should appear in a directory of engineers earning at least $100,000?
+A **Datalog query** describes which facts must match and what to return.
+A **materialised view** keeps the answer ready to read as the facts change.
+
+We'll use the same query both ways. Then we'll follow one edit through
+the calculation to see how the database knows when it can stop. You can
+[try the edits in your browser](playground.md) or run the code in a
+[fresh ClojureScript REPL](start.md#start-a-clojurescript-repl).
+You don't need re-frame2 for either exercise.
 
 ## Give Bob two raises
 
-Bob earns $95,000. He gets two $10,000 raises. Our directory lists the
-IDs and names of engineers earning at least $100,000. Which raise changes
-the list?
+Bob earns $95,000. He gets two $10,000 raises. Our list displays only
+employee IDs and names. Which raise changes what you see?
 [Run the example](start.md#run-the-examples) to check your prediction.
 
 ### 1. Store the three employees
@@ -81,16 +85,21 @@ How did the database know it could stop early?
 
 ## How differential dataflow works
 
-Our query connects a series of steps. Match engineers to salaries,
-test the amount, then look up names. That's the **dataflow**. The join
-keeps an index of engineers. When Bob gets a raise, it can look up
-employee `102` in that index without finding all the engineers again.
+Imagine keeping just the first list, `#{[101 "Maya"]}`. A message arrives
+saying that employee 102 now earns $105,000. Can you add a name to the list?
+You still need to know whether 102 works in Engineering and what to call them.
+
+The query connects a series of steps. Match engineers to salaries, test
+the amount, then look up names. That's the **dataflow**. A maintained query
+keeps useful information between edits. Here the join remembers the IDs
+of engineers, including Bob, even when they earn too little to appear in
+the final list. A change to salary can use that information immediately.
 
 The **differential** part is what travels between steps. Each step asks
-“How did my output change?” and passes just those changes along. A row
-travels with a signed count. `−1` removes one copy and `+1` adds one.
-We add the counts for identical rows in the same update. If they add
-up to zero, there's nothing to pass on.
+“How did my output change?” A salary change arrives as two instructions,
+remove one copy of the old fact (`−1`) and add one copy of the new one
+(`+1`). A step adds the counts for identical outgoing rows in the same
+update. If they add up to zero, there's nothing to pass on.
 
 ![On the first raise, only Bob's new salary qualifies, so the name lookup receives +1 for ID 102. On the second, both salaries qualify. After dropping the amounts, −1 and +1 for 102 cancel before the lookup.](differential-dataflow.svg)
 
@@ -106,6 +115,11 @@ up to zero, there's nothing to pass on.
 **What if we showed salaries too?** Add `?s` to `:find` and the two
 rows have different amounts. They can no longer cancel. Both raises
 now change what the reader sees. [Try both raises in the browser](playground.md#predict-which-raise-changes-the-list).
+
+**Is keeping the answer worth it?** A view takes time and memory to build.
+For a one-off lookup, use `d/q`. For a screen with frequent edits, compare
+the cost of [building and maintaining the view](datascript-benchmarks.md#when-a-maintained-view-pays-off)
+with rerunning the same query after every edit.
 
 <details markdown="1">
 <summary>Trace the signed changes in a transaction report</summary>
@@ -151,11 +165,14 @@ the changed blocks, indexes and results of each version.
 
 </details>
 
+### Which ideas does the library use?
+
 The [original differential dataflow model](https://www.microsoft.com/en-us/research/publication/composable-incremental-and-iterative-data-parallel-computation-with-naiad/)
 also tracks *when* each change applies. That lets a computation distinguish
 an input update from a new iteration of a loop. This library uses
 [signed changes and reusable indexes](queries.md#how-the-maintainer-works)
-within one synchronous transaction at a time.
+within one synchronous transaction at a time. It implements those ideas in
+ClojureScript. It doesn't require a separate dataflow runtime.
 
 ## One list, two readers in re-frame2
 

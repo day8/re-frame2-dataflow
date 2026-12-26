@@ -100,6 +100,27 @@ multiple aliases, so that query takes a [different path](design.md#returning-sev
 The two alias cases differ only in the name supplied. Testing a name that
 exists matters because a miss can avoid constructing the result entirely.
 
+### What about joins?
+
+The timings above tell you about filtering people and returning fields from
+the same person. They don't predict how long a general join will take.
+Consider two questions with just one answer each.
+
+* **Who manages this employee?** Once you have the manager's entity ID,
+  you can look up that person's name by ID.
+* **Who reports to this manager?** Now the manager's ID is a *value* in
+  the `:reports-to` column. When an earlier clause supplies that ID, a
+  fresh query may build a temporary lookup from the entire column. Even
+  a manager with one report can be expensive to find.
+
+The [general evaluator](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/query.cljs)
+can also produce many intermediate matches before returning a small result.
+Measure the full query. Put selective clauses early and compare a
+[reverse index on the relevant attribute](reverse-indexes.md) if the
+same value lookup recurs. For a fixed query that stays on screen,
+include the [cost of building and updating a view](#when-a-maintained-view-pays-off).
+The tables here do not time the manager example.
+
 ### Fetching a page of records
 
 When the application already has the IDs, `pull-many` fetches names, ages

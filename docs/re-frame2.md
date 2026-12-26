@@ -1,9 +1,19 @@
 # A live query for the lifetime of a subscription
 
-When a salary crosses a threshold, two open panels should show the same new
-list. Closing one panel should keep the list available to the other. Closing
-both should free the query. We'll follow that sequence in a real re-frame2
-frame and check that subscribing leaves the undo history alone.
+Suppose a list and a badge both depend on who's earning over a threshold.
+In re-frame2, a **subscription** gives a component a value derived from
+application state. A component can stop following it when it leaves the
+screen. Here the derived value is the result of a Datalog query.
+
+If you know `rf/reg-sub`, the change is in the handler. With
+`live/adapter` installed, `live/query` can [update the previous answer](views.md#how-differential-dataflow-works)
+when an employee's salary changes. Your event handler just stores the new
+database value. The subscription owns the work needed to maintain the list.
+Neither component needs to calculate which rows to add or remove.
+
+We'll subscribe twice in the same frame, change a salary and release both
+readers. The query should stay active until the last reader leaves. You
+can also use the database on its own.
 
 | Need | Use | Lifetime |
 | --- | --- | --- |
@@ -72,6 +82,11 @@ install the decorated plain-atom adapter once.
 (rf/init! (live/adapter plain/adapter))
 ```
 
+The wrapper matters. Without it, the handler can still return correct
+answers by running a fresh `d/q`. To check that the subscription is
+maintaining the result, look for one build and an advance in
+[`live/status`](#inspect-a-subscription) after the edit in step 2.
+
 ### 1. Locate the data and the query
 
 The `::team/start` event creates a database with Maya (101) earning $99,000
@@ -133,8 +148,7 @@ distinction, including subscriptions that share an input.
 ### 3. Transfer the pattern to an application
 
 * At app startup wrap the adapter you install with `live/adapter`.
-  The dataflow library has no re-frame runtime dependency. Without the
-  wrapper, the handler can still answer via `d/q` but cannot retain a plan.
+  The dataflow library has no re-frame runtime dependency.
 * In an event handler update the database with `d/db-with`. A query handler
   should never write a view into app-db. Pass `[]` as the path if app-db is
   itself the database. A missing database releases the plan and yields `#{}`.

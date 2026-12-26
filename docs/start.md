@@ -1,11 +1,32 @@
 # Get started
 
-Start with the [employee directory](tour.md) to see how
-the database stores facts in columns and keeps a query up to date.
-You can [run the examples](#run-the-examples), [explore the browser
-playground](playground.md) or [choose a query API](#choose-a-query-api).
+You can try Dataflow in a browser before installing anything. The core
+library works in ClojureScript with or without re-frame2.
 
 **This library is a prototype.** The API is experimental.
+
+## Try one edit, then another
+
+[Open the playground](https://day8.github.io/re-frame2-dataflow/try/) and
+select **Reset**. The list shows engineers earning at least $100,000.
+Bob earns $95,000. Predict what the next two raises will do to the list.
+
+1. Select **+$10k**. Bob joins the list.
+2. Select **+$10k** again. His salary changes. His name stays put.
+3. Choose **Verify result**. A fresh query should agree with the list
+   that Dataflow kept up to date. Select **DB 0** in the history to see
+   the original list again.
+
+The [playground walkthrough](playground.md) shows what happened at each
+step. Choose the question closest to yours.
+
+| Question | Start here |
+| --- | --- |
+| What does an EAV fact look like? | [Turn a familiar row into facts](tour.md#eav). |
+| I know EAV. How does the physical layout differ? | [Compare index orders and paired vectors](tour.md#why-keep-facts-in-several-orders). |
+| Why did the second raise stop early? | [Follow the changes through a query](views.md#how-differential-dataflow-works). |
+| Can I use a normal re-frame2 subscription? | [Share a query between components](re-frame2.md). |
+| Will it help my application? | [Compare fresh queries, edits and live views](datascript-benchmarks.md#when-a-maintained-view-pays-off) and [check the limitations](#scope). |
 
 ## Run the examples
 
