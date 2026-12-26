@@ -150,15 +150,17 @@ facts and view definitions as text, take a snapshot and print it as EDN.
 ```
 
 The snapshot contains the base schema, sets of supplied pairs and the ordered
-view definitions with their scalar arguments. Restore validates the data and
-replays the definitions in order. No cache or generated code is read from
-the snapshot. Keep snapshot inputs trusted and bounded. Large joins and
+view definitions with their scalar arguments. Restore validates the data,
+loads the supplied columns in one batch and replays the definitions in order.
+No cache or generated code is read from the snapshot. Keep snapshot
+inputs trusted and bounded. Large joins and
 transitive closure can produce large results even from small definitions.
 
-Comparing snapshots traverses the data. Independently built runtime maps
-contain distinct block identities and compiled functions, so direct `=` on
-them is unsuitable for content comparison. Use `identical?` on a particular
-view result to check for reuse across an edit.
+Compare the plain data returned by `d/snapshot` to check logical equality.
+This traverses the data. The runtime database is still a map, and comparing
+two versions can often stop at the first changed table. Independently built
+maps contain different block identities and compiled functions. Use
+`identical?` on a particular view result to check for reuse across an edit.
 
 Each snapshot stores its current facts. Keep the versions you need for
 history. There is no transaction-time column or built-in time travel log.
@@ -197,11 +199,17 @@ edits can recreate the entity. Removing the last fact makes `pull` return
 
 Derived attributes are read-only. Attempting to edit one raises an error.
 
+An edit must also satisfy every active view. For example, comparing a
+string in an `:any` field to a numeric threshold can fail even when the
+field accepts the string. The transaction aborts. The exception names
+the failing view in `:view` alongside the original error data.
+
 ### Load an initial batch
 
-When you already have the facts, pass the whole batch to `d/db-with` before
-creating views. A vector of maps, `:db/add` operations or both can load an
-empty, unobserved database directly by column.
+To load an empty database, pass `d/db-with` a finite sequence of entity
+maps, `:db/add` operations or both. Vectors, lists and the results of
+`map` and `for` all use the column loader, even if you have already
+registered a view or opened a subscription.
 
 ```clojure
 (def imported
@@ -216,10 +224,12 @@ earlier value on a single-valued attribute. Many-valued facts accumulate
 with set semantics. The final column must satisfy its uniqueness constraint.
 The caller's input order need not follow entity IDs.
 
-An existing view or active live reader needs the change stream. For those
-databases, nonempty databases, mixed edits containing retractions and
-transactions supplied as sequences other than vectors, the ordinary editor
-applies. Use `d/with` whenever you need a transaction report. A large input
-vector and the staging maps both occupy memory during loading. Batching
-the input into smaller transactions can limit peak memory at the cost of
-more work and additional observable states.
+Active readers still cost work. Named views receive changes for their
+sources. A live subscription needs the complete set of changes for the
+first transaction. When you control startup, loading the data before
+registering queries avoids building those changes.
+
+Nonempty databases and batches with retractions use the ordinary editor.
+Use `d/with` whenever you need a transaction report. A lazy input can
+still occupy memory alongside the staging maps. Smaller transactions
+can limit peak memory at the cost of extra work and intermediate states.

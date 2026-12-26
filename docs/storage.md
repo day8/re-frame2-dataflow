@@ -527,8 +527,8 @@ can hold direct references, and pages with fewer than 32 entities use
 small maps. The example above on its own would fit in a small map.
 
 The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs) uses pages for
-a bulk `db-with` into an empty, unobserved database with no active plans
-when the input is a vector of additions and at least half the occupied
+a bulk `db-with` into an empty database when the input is a
+[sequence of additions](values.md#load-an-initial-batch) and at least half the occupied
 pages have 32 or more entries. Sparse loads and databases started with
 individual transactions can keep the ordinary persistent map. Both forms
 provide the same lookups. The [memory measurements](measurements.md#directory-and-columns)

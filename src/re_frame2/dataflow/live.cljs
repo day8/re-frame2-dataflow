@@ -84,7 +84,8 @@
   [path query-form]
   (when-not (and (vector? path) (vector? query-form))
     (throw (ex-info "Expected a database path and a query vector" {})))
-  (let [handler (js-obj)]
+  (let [handler (js-obj)
+        warned? (when ^boolean goog.DEBUG (volatile! false))]
     (fn [app-db query-v]
       (let [db (get-in app-db path)
             inputs (subvec query-v 1)
@@ -97,7 +98,12 @@
                                      (= inputs (:inputs old)))))]
         (cond
           (nil? db) (do (when (and own? old) (release! owner nil)) #{})
-          (not own?) (apply d/q query-form db inputs)
+          (not own?) (do
+                       (when ^boolean goog.DEBUG
+                         (when (and (nil? owner) (not @warned?))
+                           (vreset! warned? true)
+                           (js/console.warn "live/query is running a fresh query outside a managed reaction. Wrap your re-frame2 adapter with live/adapter to maintain the result.")))
+                       (apply d/q query-form db inputs))
           :else (try
                   (evaluate! owner db query-form inputs handler)
                   (catch :default error

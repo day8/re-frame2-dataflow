@@ -82,6 +82,8 @@ the result rows.
 ## Rebuilding the embedded bytes
 
 The committed module is generated from [select.c](https://github.com/day8/re-frame2-dataflow/blob/main/wasm/select.c).
+CI runs `node wasm/build.mjs --check` with Clang and LLD 23 on Linux
+to verify that the embedded bytes match the C source.
 Normal development and tests only need the checked-in ClojureScript.
 To regenerate, use Node 18 or newer and Clang with a matching WebAssembly
 linker on PATH. The current bytes were generated with Clang and LLD

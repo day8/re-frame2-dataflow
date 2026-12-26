@@ -1,7 +1,8 @@
 (ns re-frame2.dataflow.load-test
   (:require [cljs.test :refer-macros [deftest is]]
             [re-frame2.dataflow :as d]
-            [re-frame2.dataflow.transition :as transition]))
+            [re-frame2.dataflow.transition :as transition]
+            [re-frame2.dataflow.storage :as storage]))
 
 (def ^:private schema
   {:code {:type :string :unique? true :block-size 5}
@@ -114,6 +115,45 @@
     (try
       (is (= {:enabled {[1 false] 1}} (transition/between blank (d/db-with blank tx))))
       (finally (transition/release! blank)))))
+
+(deftest bulk-load-sequences-and-restore-with-readers
+  (let [base (-> (d/empty-db schema)
+                 (d/derive :alias {:type :string} '[:find ?e ?n :where [?e :name ?n]])
+                 (d/materialise :pairs '[:find ?a ?b :where [?a :alias ?n] [?b :alias ?n]]))
+        rows [{:db/id 1 :name "first" :enabled false :tags [1 1 2]}
+              [:db/add 1 :name "shared"] {:db/id 2 :name "shared"}]
+        expected (d/with base rows)
+        load-table storage/load-table
+        calls (volatile! 0)]
+    (transition/observe! base)
+    (try
+      (with-redefs [storage/load-table (fn [t rs] (vswap! calls inc) (load-table t rs))]
+        (let [child (d/db-with base (map identity rows))
+              checkpoint (d/snapshot child)
+              copy (d/restore checkpoint)]
+          (is (= 6 @calls))
+          (is (= checkpoint (d/snapshot (:db-after expected)) (d/snapshot copy)))
+          (is (= (:views child) (:views (:db-after expected)) (:views copy)))
+          (is (= (merge (:changes expected) (:view-changes expected))
+                 (transition/between base child)))
+          (is (identical? base (d/db-with base (list {:db/id 1 :tags []}))))
+          (is (= #{[2 2]} (d/view (d/db-with child [[:db/retractEntity 1]]) :pairs)))))
+      (finally (transition/release! base)))
+    (check-load (map identity (conj rows [:db/retractEntity 1])))
+    (is (thrown? js/Error (d/db-with base (list [:db/add 1 :alias "x"]))))))
+
+(deftest runtime-errors-identify-the-view-and-preserve-the-parent
+  (let [base (-> (d/empty-db {:payload {:type :any}})
+                 (d/materialise :large '[:find ?e :where [?e :payload ?p] [(> ?p 5)]]))]
+    (doseq [db [base (d/db-with base [[:db/add 1 :payload 6]])]]
+      (let [before (d/snapshot db)
+            err (try (d/db-with db [[:db/add 1 :payload "text"]])
+                     (catch :default ex ex))]
+        (is (= {:form '(> ?p 5) :view :large} (ex-data err)))
+        (is (re-find #":large" (ex-message err)))
+        (is (some? (ex-cause err)))
+        (is (= before (d/snapshot db)))
+        (is (= #{[1]} (d/view (d/db-with db [[:db/add 1 :payload 7]]) :large)))))))
 
 (deftest sparse-load-retains-untouched-tables
   (let [fields (mapv #(keyword (str "field-" %)) (range 512))

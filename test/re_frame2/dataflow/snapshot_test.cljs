@@ -28,10 +28,22 @@
     (is (= #{[1]} (d/view a :bosses)))
     (is (= #{} (d/view (d/db-with b edit) :bosses)))
     (doseq [bad [(assoc checkpoint :format 42) (assoc checkpoint :facts {})
+                 (assoc-in checkpoint [:facts :pay] [[1 10]])
+                 (assoc-in checkpoint [:facts :pay] #{[1 10 42]})
+                 (assoc-in checkpoint [:facts :pay] #{[0 10]})
                  (assoc-in checkpoint [:facts :pay] #{[1 10] [1 11]})
                  (assoc-in checkpoint [:facts :pay] #{[1 "10"]})
                  (assoc checkpoint :definitions [[:closure :test :test]])]]
       (is (thrown? cljs.core/ExceptionInfo (d/restore bad))))))
+
+(deftest comparing-an-edit-stops-before-maintained-indexes
+  (let [db (origin)
+        child (d/db-with db [{:db/id 2 :pay 95 :extra :changed}])
+        trap (reify IEquiv (-equiv [_ _] (throw (js/Error. "walked a secondary index"))))
+        probe (assoc db :directory trap :plans trap :arrangements trap)]
+    (is (map? child))
+    (is (not= child probe))
+    (is (= db (d/db-with db [{:db/id 2 :pay 125}])))))
 
 (deftest dropping-a-view-is-local
   (let [a (origin)

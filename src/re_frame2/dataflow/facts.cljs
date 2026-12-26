@@ -119,7 +119,7 @@
   (or (map? form)
       (and (vector? form) (= 4 (count form)) (= :db/add (nth form 0)))))
 
-(defn- load-column [directory db a cells]
+(defn- load-column [directory needed? [db changes] a cells]
   (let [spec (get-in db [:schema a])
         ;; All entities acquire attributes in the same order. Adding a to
         ;; a shared set therefore produces a single new set for the group.
@@ -135,7 +135,12 @@
     (let [t (storage/load-table (table db a) rows)]
       (when (:unique? spec)
         (dotimes [i (alength rows)] (check-unique spec a t (second (aget rows i)))))
-      (assoc-in db [:tables a] t))))
+      ;; Reuse the final pairs while they are still available. An observed
+      ;; parent needs a full handoff. Named plans need only their sources.
+      [(assoc-in db [:tables a] t)
+       (if (and needed? (needed? a))
+         (assoc changes a (persistent! (reduce #(assoc! %1 %2 1) (transient {}) rows)))
+         changes)])))
 
 (defn- field-sets [directory]
   ;; Keys are canonical by construction. Only live sets and their entity
@@ -150,7 +155,7 @@
 (defn- stage-additions
   "Allocate only for attributes that occur in this batch. All scratch maps
    are private to this call."
-  [db tx]
+  [db tx needed?]
   (let [add (fn [columns e a v]
               (let [spec (check-base db a)
                     existing (get columns a)
@@ -166,18 +171,19 @@
                            (let [[_ e a v] form] (check-id e) (add cols e a v))))
                        {} tx)]
     (if (empty? staged)
-      db
+      [db {}]
       (let [directory (js/Map.)
-            loaded (reduce-kv (partial load-column directory) db staged)
+            [loaded changes] (reduce-kv (partial load-column directory needed?) [db {}] staged)
             by-id (directory/finish directory)]
-        (assoc loaded :directory by-id :field-sets (field-sets by-id))))))
+        [(assoc loaded :directory by-id :field-sets (field-sets by-id)) changes]))))
 
 (defn load-initial
-  "An empty database without readers needs neither a change report nor old
-   facts. Check for retractions before staging any columns. Return nil for a
-   mixed transaction so the ordered editor handles it once."
-  [db tx]
-  (when (every? addition? tx) (stage-additions db tx)))
+  "Pack additions into an empty database. Return the database and just the
+   changes needed by readers, or nil to use the ordered editor."
+  [db tx observed?]
+  (when (every? addition? tx)
+    (stage-additions db tx (cond observed? (constantly true)
+                                 (seq (:plans db)) (into #{} (mapcat :deps) (vals (:plans db)))))))
 
 (defn transaction [db tx]
   (when-not (sequential? tx)

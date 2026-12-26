@@ -83,8 +83,10 @@ install the decorated plain-atom adapter once.
 ```
 
 The wrapper matters. Without it, the handler can still return correct
-answers by running a fresh `d/q`. To check that the subscription is
-maintaining the result, look for one build and an advance in
+answers by running a fresh `d/q`. In a debug build, each `live/query`
+handler warns once if it reads a database outside a managed reaction.
+To check that the subscription is maintaining the result, look for one
+build and an advance in
 [`live/status`](#inspect-a-subscription) after the edit in step 2.
 
 ### 1. Locate the data and the query

@@ -104,14 +104,15 @@ exists matters because a miss can avoid constructing the result entirely.
 
 The timings above tell you about filtering people and returning fields from
 the same person. They don't predict how long a general join will take.
-Consider two questions with just one answer each.
+Consider two questions about a staff directory.
 
 * **Who manages this employee?** Once you have the manager's entity ID,
   you can look up that person's name by ID.
-* **Who reports to this manager?** Now the manager's ID is a *value* in
-  the `:reports-to` column. When an earlier clause supplies that ID, a
-  fresh query may build a temporary lookup from the entire column. Even
-  a manager with one report can be expensive to find.
+* **Who reports to these managers?** Suppose each employee has an
+  unindexed integer `:manager-code`. If one manager reaches this join,
+  Dataflow can scan the column for that code. With several managers it
+  can build a temporary lookup for the entire column, even when few
+  people match. A `:ref` attribute already has a reverse index.
 
 The [general evaluator](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/query.cljs)
 can also produce many intermediate matches before returning a small result.
@@ -259,7 +260,8 @@ in the row**. The interactive comparison also has the 128-person run.
 
 DataScript was faster at individual inserts and removals. Dataflow had
 the shortest bulk load. Its [initial loader](values.md#load-an-initial-batch)
-can pack the columns directly from staged additions. With separate
+can pack the columns directly from staged additions. These timings cover
+a vector loaded before any queries are active. With separate
 commits, each child snapshot must preserve its parent. Changing several
 fields together also lets the [entity directory](storage.md#how-the-directory-stores-fields)
 publish a single final set of fields per person. Batch only when readers
