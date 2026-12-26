@@ -2,7 +2,7 @@
 
 How can one database hold text, keywords and numbers and still scan
 salaries as a contiguous array of integers? Follow employee 102 through
-three views of the [directory](../README.md#how-it-works). They describe
+three views of the [directory](tour.md). They describe
 the same data. An application supplies the facts once.
 
 ## 1. A row for each employee
@@ -13,7 +13,7 @@ works in Engineering and earns $95,000. The ID tells us which employee
 the other three fields describe.
 
 You can submit these rows as maps. To follow along, open a
-[fresh ClojureScript REPL](README.md#start-a-clojurescript-repl) and run the examples
+[fresh ClojureScript REPL](start.md#start-a-clojurescript-repl) and run the examples
 in order. The schema also declares `:mentors` and `:office` for later
 examples. Neither has any facts yet.
 
@@ -106,7 +106,7 @@ any dictionary codes for the caller.
 ;; => {:entities [101 102 103] :strings ["Maya" "Bob" "Nora"] :codes nil}
 ```
 
-The three views explain the representation. The [initial loader](../src/re_frame2/dataflow/facts.cljs)
+The three views explain the representation. The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs)
 can group values directly from the input maps. It doesn't need to build
 a separate nine-row table of triples.
 
@@ -214,7 +214,7 @@ and salary together. In this block, code `0` means Engineering.
 | 1 | 0 | 95000 | No, below the threshold |
 | 2 | 1 | 105000 | No, different department |
 
-The [paired count](../src/re_frame2/dataflow/storage.cljs) checks both
+The [paired count](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/storage.cljs) checks both
 conditions in one pass and increments a counter. It skips the name
 column and avoids writing two lists of matching IDs and reading them
 back to find their intersection. This is **operator fusion**.
@@ -444,7 +444,7 @@ requires reading a separate fact.
 In an index name, the letters describe the sort order. EAV starts
 with the entity. AEV and AVE start with the attribute, then sort by
 entity or value respectively.
-[Bob's salary in three index orders](../README.md#why-keep-facts-in-several-orders)
+[Bob's salary in three index orders](tour.md#why-keep-facts-in-several-orders)
 illustrates which questions each order helps answer.
 
 Choosing a table by attribute and reading pairs in entity order gives
@@ -526,7 +526,7 @@ with a single field set omits the codes altogether. More diverse pages
 can hold direct references, and pages with fewer than 32 entities use
 small maps. The example above on its own would fit in a small map.
 
-The [initial loader](../src/re_frame2/dataflow/facts.cljs) uses pages for
+The [initial loader](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs) uses pages for
 a bulk `db-with` into an empty, unobserved database with no active plans
 when the input is a vector of additions and at least half the occupied
 pages have 32 or more entries. Sparse loads and databases started with
@@ -603,7 +603,7 @@ are left intact, which favours sharing over compaction.
 
 ## Testing the contract
 
-[Storage tests](../test/re_frame2/dataflow/storage_test.cljs) check typed
+[Storage tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/storage_test.cljs) check typed
 round trips, dictionary widths, entity runs, numeric comparisons, block
 sharing across branches and retained parents. A deterministic test compares
 transactions against a plain set of pairs, both with and without a reverse

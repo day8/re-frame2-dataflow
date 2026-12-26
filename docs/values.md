@@ -4,7 +4,7 @@ Liv is moving from Design to Research and staying on Platform. Can you
 show both versions of her team membership? Each transaction returns a
 database value. Give each version a name and you can read either one.
 
-[Start a ClojureScript REPL](README.md#start-a-clojurescript-repl) and run the blocks in order.
+[Start a ClojureScript REPL](start.md#start-a-clojurescript-repl) and run the blocks in order.
 
 ## Declare the types
 

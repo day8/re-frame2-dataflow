@@ -50,7 +50,7 @@ path to the directory containing `re_frame/core.cljc`.
 
 ## Follow two readers
 
-The [example namespace](../integration/src/example/team.cljs) belongs to
+The [example namespace](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/team.cljs) belongs to
 the integration project. The library's `src` directory does not contain
 `example.team`. To step through this lesson interactively, run these commands
 from the dataflow project root after the integration check. Keep the same
@@ -127,7 +127,7 @@ the then current facts. Enter `:repl/quit` to leave the REPL.
 **Try a variation.** Change both thresholds to `110000`. Both reads now
 return `#{[102]}`. The salary changed, so the plan still advanced. A watch
 would receive no change to its answer. The
-[lifecycle check](../integration/src/example/lifecycle.cljs) tests this
+[lifecycle check](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/lifecycle.cljs) tests this
 distinction, including subscriptions that share an input.
 
 ### 3. Transfer the pattern to an application
@@ -205,13 +205,13 @@ snapshots and returned tuples held by the application still consume memory.
 
 ## What the checks cover
 
-The [pay example](../integration/src/example/smoke.cljs) moves Maya over
+The [pay example](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/smoke.cljs) moves Maya over
 the threshold, raises her salary again without changing membership, repeats
 a no-op, undoes an edit and branches. Invalid pay in the second row of a
 batch leaves both snapshots intact. A further 24 edits check the count and
 membership together.
 
-The [lifecycle checks](../integration/src/example/lifecycle.cljs) verify
+The [lifecycle checks](https://github.com/day8/re-frame2-dataflow/blob/main/integration/src/example/lifecycle.cljs) verify
 sharing, disposal, one-shot reads, watches, argument and frame isolation,
 skipped edits, dependent subscriptions and frame destruction. They also
 check that a subsequent transaction finds no live reader after release.

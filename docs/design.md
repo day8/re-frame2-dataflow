@@ -12,42 +12,42 @@ through nine logical triples to three EV tables linked by entity ID.
 
 An employee directory lists engineers earning at least $100,000. Bob,
 an engineer with ID 102, already qualifies at $105,000. Follow
-[his next raise](../README.md#give-bob-two-raises) to $115,000. Where
+[his next raise](views.md#give-bob-two-raises) to $115,000. Where
 does the work stop when the list stays the same?
 
-1. In [`dataflow.cljs`](../src/re_frame2/dataflow.cljs), `db-with`
+1. In [`dataflow.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow.cljs), `db-with`
    calls `with` to edit the snapshot. The transaction report contains
    both the changed facts and the changes to each view.
-2. In [`facts.cljs`](../src/re_frame2/dataflow/facts.cljs), `transaction`
+2. In [`facts.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs), `transaction`
    resolves the edit to two signed pairs for `:salary`,
    `{[102 105000] -1 [102 115000] 1}`.
-3. `publish` calls `apply-delta` in [`storage.cljs`](../src/re_frame2/dataflow/storage.cljs).
+3. `publish` calls `apply-delta` in [`storage.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/storage.cljs).
    The salary block gets a new value buffer. The entity IDs and the
    name and department columns stay shared with the parent snapshot.
 4. Back in `dataflow.cljs`, `step-plan` calls `advance` in
-   [`flow.cljs`](../src/re_frame2/dataflow/flow.cljs). Both salaries pass
+   [`flow.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/flow.cljs). Both salaries pass
    the filter. Once `prune` drops the salary, Bob's two changes cancel.
    The name lookup has no work and the answer keeps its identity.
 
 To trace a fresh `d/q` instead, start at `compile-query` and `batch` in
-[`query.cljs`](../src/re_frame2/dataflow/query.cljs). Live subscriptions
-use the same query compiler. [`live.cljs`](../src/re_frame2/dataflow/live.cljs)
+[`query.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/query.cljs). Live subscriptions
+use the same query compiler. [`live.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/live.cljs)
 ties their plans to re-frame2 reactions.
 
 The library has 15 handwritten ClojureScript files (2,909 lines) and a
-70-line [C kernel](../wasm/select.c) for optional SIMD. This count includes
+70-line [C kernel](https://github.com/day8/re-frame2-dataflow/blob/main/wasm/select.c) for optional SIMD. This count includes
 comments and blank lines. It excludes the generated Wasm byte array,
 tests, tools and sample apps. The core requires only ClojureScript.
 
 ### From attribute edits to one directory update
 
-[`facts.cljs`](../src/re_frame2/dataflow/facts.cljs) checks the net changes
+[`facts.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/facts.cljs) checks the net changes
 against each new table. It collects the final field set of each affected
 entity across the base attributes. A five-field deletion can then remove
 one directory entry. A change of value in an existing field can reuse the
 directory unchanged. Derived attributes publish in dependency order.
 
-[`directory.cljs`](../src/re_frame2/dataflow/directory.cljs) groups those
+[`directory.cljs`](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/directory.cljs) groups those
 edits by ID range. A [packed page](storage.md#how-the-directory-stores-fields)
 can share its field-set dictionary when every code remains in use. Page
 boundaries depend on entity IDs. EV block boundaries depend on row counts,
@@ -130,7 +130,7 @@ Suppose Maya has the tags `"blue"` and `"black"` and Bob has `"blue"`.
 The first query has three contributions. The second counts two people.
 Adding the counts of matching labels would count Maya twice. In that case
 the engine has to preserve membership until it has accounted for repeated
-IDs. The [counting tests](../test/re_frame2/dataflow/histogram_test.cljs)
+IDs. The [counting tests](https://github.com/day8/re-frame2-dataflow/blob/main/test/re_frame2/dataflow/histogram_test.cljs)
 also exercise reversals of this distinction through `:with`.
 
 ### Counting a selection by department

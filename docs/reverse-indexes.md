@@ -83,7 +83,7 @@ qualify.
 | 100,000 | 2 → 0.063 | 13.1 → 11.6 | 2.05 → 1.4 |
 | 1,000,000 | 15.4 → 0.072 | 148.7 → 135.7 | 17.9 → 9.9 |
 
-Only equality uses the [reverse lookup](../src/re_frame2/dataflow/storage.cljs#L447-L456).
+Only equality uses the [reverse lookup](https://github.com/day8/re-frame2-dataflow/blob/main/src/re_frame2/dataflow/storage.cljs#L447-L456).
 The map has no ordering by salary. Both range queries scan the same
 integer column with either setting. In a separate check at one million
 employees, I reused one Chromium page for six loads (on, off, off, on,
@@ -144,7 +144,7 @@ That changes how often a fresh query runs.
 
 ## Reproduce the measurements
 
-Follow the [development setup](README.md#run-the-examples), then run
+Follow the [development setup](start.md#run-the-examples), then run
 the commands below at the repository root.
 
 ```sh
@@ -156,9 +156,9 @@ For a smaller run, use `npm run bench:indexes -- 1000 10000`. Each run
 writes individual samples to `out/indexes/samples.json` and page medians
 to `out/indexes/pages.csv`.
 
-[Workloads and answer checks](../bench/indexes.cljs) ·
-[Chromium runner](../scripts/bench-indexes.mjs) ·
-[Recorded page medians](../bench/indexes-2026-12-25.csv)
+[Workloads and answer checks](https://github.com/day8/re-frame2-dataflow/blob/main/bench/indexes.cljs) ·
+[Chromium runner](https://github.com/day8/re-frame2-dataflow/blob/main/scripts/bench-indexes.mjs) ·
+[Recorded page medians](https://github.com/day8/re-frame2-dataflow/blob/main/bench/indexes-2026-12-25.csv)
 
 * **Environment.** 25 December 2026, Windows, Intel Core Ultra 9 275HX,
   headless Chromium 147.0.7727.15 and the [acdb429 engine](https://github.com/day8/re-frame2-dataflow/tree/acdb429)

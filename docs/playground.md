@@ -4,7 +4,9 @@ The playground shows a directory of six employees. The **Senior engineers**
 panel lists engineers earning at least $100,000. Change one salary and
 watch how the database decides whether the list needs to change.
 
-From the repository root, with Node 24 and JDK 21, run `npm ci` once, then
+[Open the live playground](https://day8.github.io/re-frame2-dataflow/try/) to follow this lesson without installing anything.
+
+To run it locally, use Node 24 and JDK 21. Run `npm ci` once, then
 `npm run demo`. Open [localhost:8097](http://localhost:8097/). For an offline
 copy, `npm run build` writes `out/re-frame2-dataflow.html`. Either way the
 database lives in the tab. Refreshing the page starts over.
@@ -12,7 +14,7 @@ database lives in the tab. Refreshing the page starts over.
 ## Predict which raise changes the list
 
 Start with **Reset**. The playground adds Eli, Zoe and Owen to the
-[README directory](../README.md#give-bob-two-raises). Maya and Zoe
+[example directory](views.md#give-bob-two-raises). Maya and Zoe
 already qualify. Bob, employee 102, works in Engineering and earns $95,000.
 
 Open **View query**. The first two lines under `:where` connect a team and
@@ -63,7 +65,7 @@ facts as well as the counts to tell rejection from cancellation.
 
 ## Trace the same edit in code
 
-With `db0` and `seniors` from the README, replay the first raise. Use
+With `db0` and `seniors` from [the two raises example](views.md#give-bob-two-raises), replay the first raise. Use
 `d/with` to get the transaction report that drives the panels.
 
 ```clojure
@@ -77,7 +79,7 @@ With `db0` and `seniors` from the README, replay the first raise. Use
 
 To repeat the second raise, pass `(:db-after raise)` as the parent and
 change the salary to `115000`. Check that `:view-changes` is empty. See
-[`edit` in the playground](../demo/src/playground/core.cljs) for how
+[`edit` in the playground](https://github.com/day8/re-frame2-dataflow/blob/main/demo/src/playground/core.cljs) for how
 the UI retains each report’s changes and [the query guide](queries.md#compose-views)
 for what happens to a dependent count.
 
@@ -101,7 +103,7 @@ materialised query keeps the counts by office.
    needs six one-byte codes. Both still store strings and references
    outside those typed buffers.
 
-The [column display](../demo/src/playground/columns.cljs) uses
+The [column display](https://github.com/day8/re-frame2-dataflow/blob/main/demo/src/playground/columns.cljs) uses
 `d/string-block` to inspect a copy of the actual block. It highlights
 matching labels for teaching. The highlighted people come from `d/q`.
 Follow [the storage walkthrough](storage.md#two-kinds-of-string-column)
